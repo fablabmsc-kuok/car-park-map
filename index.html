@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>澳門公共停車場實時車位資訊 | FabLab Macao Science Center</title>
+  <meta name="description" content="澳門交通事務局公共停車場私家車及電單車實時空位列表與 OpenFreeMap 互動地圖" />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- MapLibre GL JS for OpenFreeMap -->
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="brand-group">
+        <div class="brand-icon" aria-hidden="true">
+          <span>P</span>
+        </div>
+        <div class="brand-titles">
+          <h1>澳門公共停車場實時空位資訊</h1>
+          <p class="brand-subtitle">
+            資料來源：
+            <a href="https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4" target="_blank" rel="noopener noreferrer">
+              澳門政府數據開放平台（交通事務局 DSAT）
+            </a>
+          </p>
+        </div>
+      </div>
+
+      <!-- Primary Mode Switcher -->
+      <nav class="view-switcher" aria-label="檢視模式切換">
+        <button type="button" class="view-tab active" data-view="split">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <line x1="11" y1="4" x2="11" y2="20"></line>
+          </svg>
+          <span>列表 + 地圖</span>
+        </button>
+        <button type="button" class="view-tab" data-view="list">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <circle cx="4" cy="6" r="1.2" fill="currentColor"></circle>
+            <circle cx="4" cy="12" r="1.2" fill="currentColor"></circle>
+            <circle cx="4" cy="18" r="1.2" fill="currentColor"></circle>
+          </svg>
+          <span>空位列表</span>
+        </button>
+        <button type="button" class="view-tab" data-view="map">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
+            <line x1="9" y1="3" x2="9" y2="18"></line>
+            <line x1="15" y1="6" x2="15" y2="21"></line>
+          </svg>
+          <span>OpenFreeMap 地圖</span>
+        </button>
+      </nav>
+
+      <!-- Live Status & Refresh -->
+      <div class="status-controls">
+        <div class="live-indicator" id="liveIndicator" title="每 15 秒自動同步最新車位數據">
+          <span class="pulse-dot" id="statusDot"></span>
+          <span id="lastUpdatedText">載入實時資料中…</span>
+        </div>
+        <button type="button" class="btn-refresh" id="refreshBtn" title="立即重新整理">
+          <svg id="refreshIcon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+          <span>更新</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Summary & Filter Bar -->
+    <section class="control-bar" aria-label="篩選與統計工具列">
+      <div class="kpi-strip">
+        <div class="kpi-pill">
+          <span class="kpi-label">顯示停車場</span>
+          <strong class="kpi-value" id="kpiParks">--</strong>
+        </div>
+        <div class="kpi-pill kpi-car">
+          <span class="kpi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 17h14v-5l-2-5H7l-2 5v5Z"></path>
+              <circle cx="7.5" cy="17" r="1.8"></circle>
+              <circle cx="16.5" cy="17" r="1.8"></circle>
+            </svg>
+          </span>
+          <span class="kpi-label">私家車總空位</span>
+          <strong class="kpi-value" id="kpiCarSpaces">--</strong>
+        </div>
+        <div class="kpi-pill kpi-moto">
+          <span class="kpi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="5.5" cy="16.5" r="2.5"></circle>
+              <circle cx="18.5" cy="16.5" r="2.5"></circle>
+              <path d="M8 16.5h5l3-6h-4l-2 3H7"></path>
+              <path d="M14 7.5h3l1.5 3"></path>
+            </svg>
+          </span>
+          <span class="kpi-label">電單車總空位</span>
+          <strong class="kpi-value" id="kpiMotoSpaces">--</strong>
+        </div>
+      </div>
+
+      <div class="filter-controls">
+        <!-- Search Input -->
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+          </svg>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="搜尋停車場名稱、地區或街道（如：科學館、塔石、中央公園）…"
+            autocomplete="off"
+          />
+        </div>
+
+        <!-- Zone Pills -->
+        <div class="zone-pills" role="group" aria-label="區域篩選">
+          <button type="button" class="zone-btn active" data-zone="ALL">全部</button>
+          <button type="button" class="zone-btn" data-zone="澳門">澳門半島</button>
+          <button type="button" class="zone-btn" data-zone="氹仔">氹仔</button>
+          <button type="button" class="zone-btn" data-zone="路環">路環</button>
+        </div>
+
+        <!-- Vehicle Type Availability Filter -->
+        <select id="availFilter" class="select-control" aria-label="車位篩選">
+          <option value="all">所有車位狀態</option>
+          <option value="car_avail">有私家車空位 (&gt;0)</option>
+          <option value="moto_avail">有電單車空位 (&gt;0)</option>
+          <option value="both_avail">私家車及電單車均有空位</option>
+        </select>
+
+        <!-- Sort Control -->
+        <select id="sortSelect" class="select-control" aria-label="排序方式">
+          <option value="car_desc">私家車空位（多 → 少）</option>
+          <option value="moto_desc">電單車空位（多 → 少）</option>
+          <option value="name_asc">停車場名稱排序</option>
+          <option value="zone_asc">按區域排序</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Main Workspace (Split / List / Map) -->
+    <main class="workspace mode-split" id="workspace">
+      <!-- Panel 1: Car Park Availability List -->
+      <section class="list-panel" id="listPanel" aria-label="停車場私家車及電單車空位列表">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2>停車場空位列表</h2>
+            <span class="count-badge" id="listCountBadge">0 個停車場</span>
+          </div>
+          <div class="legend-inline">
+            <span class="dot-tag ample">充足 (&gt;10)</span>
+            <span class="dot-tag low">緊張 (1–10)</span>
+            <span class="dot-tag full">已滿 (0)</span>
+            <span class="dot-tag na">不設 (—)</span>
+          </div>
+        </div>
+
+        <div class="table-container" id="tableContainer">
+          <table class="carpark-table">
+            <thead>
+              <tr>
+                <th class="col-name">停車場名稱 / 地址</th>
+                <th class="col-space">
+                  <span class="th-icon-wrap">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M5 17h14v-5l-2-5H7l-2 5v5Z"></path>
+                      <circle cx="7.5" cy="17" r="1.8"></circle>
+                      <circle cx="16.5" cy="17" r="1.8"></circle>
+                    </svg>
+                    私家車空位
+                  </span>
+                </th>
+                <th class="col-space">
+                  <span class="th-icon-wrap">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="5.5" cy="16.5" r="2.5"></circle>
+                      <circle cx="18.5" cy="16.5" r="2.5"></circle>
+                      <path d="M8 16.5h5l3-6h-4l-2 3H7"></path>
+                      <path d="M14 7.5h3l1.5 3"></path>
+                    </svg>
+                    電單車空位
+                  </span>
+                </th>
+                <th class="col-extra hide-in-split">其他資訊 / 更新時間</th>
+                <th class="col-action">地圖</th>
+              </tr>
+            </thead>
+            <tbody id="carparkTableBody">
+              <tr>
+                <td colspan="5" class="loading-cell">正在從交通事務局載入實時車位資料…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Panel 2: OpenFreeMap Interactive Map -->
+      <section class="map-panel" id="mapPanel" aria-label="OpenFreeMap 停車場空位地圖">
+        <div id="map" class="map-canvas"></div>
+
+        <!-- Floating Map Controls -->
+        <div class="map-overlay-top">
+          <div class="map-style-card">
+            <label for="mapStyleSelect">OpenFreeMap 底圖：</label>
+            <select id="mapStyleSelect">
+              <option value="https://tiles.openfreemap.org/styles/liberty" selected>Liberty（標準街道）</option>
+              <option value="https://tiles.openfreemap.org/styles/positron">Positron（簡潔淺色）</option>
+              <option value="https://tiles.openfreemap.org/styles/bright">Bright（鮮明色彩）</option>
+            </select>
+          </div>
+
+          <label class="map-toggle-chip">
+            <input type="checkbox" id="toggleLabels" />
+            <span>常駐顯示名稱</span>
+          </label>
+
+          <button type="button" class="map-chip-btn" id="focusMscBtn" title="定位至澳門科學館一帶">
+            定位科學館
+          </button>
+
+          <button type="button" class="map-chip-btn" id="resetBoundsBtn" title="顯示全部停車場範圍">
+            全景檢視
+          </button>
+        </div>
+
+        <!-- Floating Map Legend -->
+        <div class="map-legend-card" aria-label="地圖標記圖例">
+          <div class="legend-row">
+            <span class="legend-pill-demo">
+              <span class="demo-car">🚗 私家車</span>
+              <span class="demo-moto">🛵 電單車</span>
+            </span>
+            <span class="legend-caption">每個標記同時顯示私家車及電單車空位</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Footer with Official FabLab Macao Science Center Logo -->
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <a
+          href="https://www.fablabs.io/labs/fablabMSC"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="fablab-logo-link"
+          title="FABLAB Macao Science Center 澳門科學館數字化製造實驗室"
+        >
+          <img
+            src="assets/fablab-msc-logo.png"
+            alt="FABLAB Macao Science Center Logo"
+            class="fablab-logo"
+          />
+        </a>
+
+        <div class="footer-meta">
+          <p class="footer-primary">
+            <strong>FABLAB Macao Science Center</strong> · 澳門科學館數字化製造實驗室
+          </p>
+          <p class="footer-secondary">
+            實時車位數據：<a href="https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4" target="_blank" rel="noopener noreferrer">澳門特別行政區政府數據開放平台 (DSAT)</a>
+            ｜ 地圖圖資：<a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> &amp; © OpenStreetMap contributors
+          </p>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
