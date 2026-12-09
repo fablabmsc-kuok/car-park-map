@@ -102,6 +102,12 @@ body {
   flex-shrink: 0;
 }
 
+.brand-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .brand-titles h1 {
   margin: 0;
   font-size: 1.08rem;
@@ -111,6 +117,30 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.device-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.device-badge.badge-mobile {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #bae6fd;
+}
+
+.mobile-col-label {
+  display: none;
 }
 
 .brand-subtitle {
@@ -1825,55 +1855,382 @@ body {
   }
 }
 
-@media (max-width: 768px) {
-  .app-shell {
-    height: auto;
-    min-height: 100vh;
-    overflow: visible;
-  }
+/* ==================== Mobile-Detected Optimized Layout (body.is-mobile) ==================== */
+/* Note: Desktop (body.is-desktop) keeps 100% of the original desktop layout above */
+body.is-mobile .app-shell {
+  height: auto;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: visible;
+}
 
-  .top-header {
-    flex-wrap: wrap;
-    padding: 10px 14px;
-  }
+body.is-mobile .top-header {
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
 
-  .view-switcher {
-    order: 3;
-    width: 100%;
-    justify-content: center;
-  }
+body.is-mobile .brand-icon {
+  width: 32px;
+  height: 32px;
+  font-size: 17px;
+  border-radius: 8px;
+}
 
-  .view-tab {
-    flex: 1;
-    justify-content: center;
-  }
+body.is-mobile .brand-titles h1 {
+  font-size: 0.96rem;
+}
 
-  .control-bar {
-    padding: 10px 14px;
-  }
+body.is-mobile .brand-subtitle {
+  font-size: 0.7rem;
+}
 
-  .search-box {
-    min-width: 100%;
-  }
+body.is-mobile .status-controls {
+  margin-left: auto;
+  gap: 6px;
+}
 
-  .workspace {
-    min-height: 75vh;
-  }
+body.is-mobile .live-indicator {
+  padding: 4px 8px;
+  font-size: 0.71rem;
+}
 
-  .workspace.mode-split {
-    grid-template-rows: 420px 460px;
-  }
+body.is-mobile .btn-refresh {
+  padding: 5px 9px;
+  font-size: 0.75rem;
+}
 
-  .workspace.mode-map .map-panel {
-    height: 72vh;
-  }
+/* Hide desktop split tab on mobile; make List / Map tabs thumb-friendly */
+body.is-mobile .desktop-only-tab {
+  display: none !important;
+}
 
-  .footer-inner {
-    justify-content: center;
-    text-align: center;
-  }
+body.is-mobile .view-switcher {
+  order: 3;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+}
 
-  .footer-meta {
-    text-align: center;
-  }
+body.is-mobile .view-tab {
+  justify-content: center;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+}
+
+/* Compact Mobile KPI & Filter Controls */
+body.is-mobile .control-bar {
+  padding: 9px 12px;
+  gap: 8px;
+}
+
+body.is-mobile .kpi-strip {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+body.is-mobile .kpi-pill {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+}
+
+body.is-mobile .kpi-pill .kpi-icon {
+  display: none;
+}
+
+body.is-mobile .kpi-label {
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+body.is-mobile .kpi-value {
+  font-size: 0.9rem;
+}
+
+body.is-mobile .filter-controls {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+body.is-mobile .search-box {
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: none;
+}
+
+/* 16px prevents iOS Safari auto-zoom when tapping search input */
+body.is-mobile .search-box input {
+  font-size: 16px;
+  padding: 8px 12px 8px 34px;
+}
+
+body.is-mobile .zone-pills {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+body.is-mobile .zone-btn {
+  padding: 6px 4px;
+  font-size: 0.77rem;
+  text-align: center;
+}
+
+body.is-mobile .select-control {
+  width: 100%;
+  font-size: 0.78rem;
+  padding: 7px 8px;
+}
+
+body.is-mobile .btn-geolocate {
+  grid-column: 1 / -1;
+  justify-content: center;
+  padding: 8px 12px;
+  font-size: 0.84rem;
+}
+
+/* Mobile Horizontal Snap Carousel for Nearest Recommended Car Parks */
+body.is-mobile .rec-strip {
+  padding: 9px 12px 11px;
+}
+
+body.is-mobile .rec-subtitle {
+  display: none;
+}
+
+body.is-mobile .rec-controls {
+  width: 100%;
+  justify-content: space-between;
+}
+
+body.is-mobile .rec-mode-pills {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+body.is-mobile .rec-mode-btn {
+  text-align: center;
+  padding: 5px 4px;
+  font-size: 0.73rem;
+}
+
+body.is-mobile .rec-cards-grid {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  gap: 10px;
+  padding-bottom: 3px;
+  -webkit-overflow-scrolling: touch;
+}
+
+body.is-mobile .rec-card {
+  flex: 0 0 84%;
+  max-width: 300px;
+  scroll-snap-align: start;
+}
+
+/* Mobile Card Layout for Car Park List */
+body.is-mobile .workspace {
+  flex: 1;
+  overflow: visible;
+}
+
+body.is-mobile .list-panel {
+  border-right: none;
+  background: var(--bg-app);
+  overflow: visible;
+}
+
+body.is-mobile .panel-header {
+  padding: 9px 12px;
+}
+
+body.is-mobile .table-container {
+  overflow: visible;
+}
+
+body.is-mobile .carpark-table,
+body.is-mobile .carpark-table tbody {
+  display: block;
+  width: 100%;
+}
+
+body.is-mobile .carpark-table thead {
+  display: none;
+}
+
+body.is-mobile .carpark-table tbody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 16px;
+}
+
+body.is-mobile .carpark-table tbody tr {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 13px;
+  padding: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+body.is-mobile .carpark-table tbody tr.selected {
+  border-color: var(--brand-primary);
+  background: #f8fdff;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.16);
+}
+
+body.is-mobile .carpark-table td {
+  display: block;
+  padding: 0;
+}
+
+/* Card Header: Name, Zone, Rec & Distance tags, Address */
+body.is-mobile .carpark-table td:nth-child(1) {
+  grid-column: 1 / -1;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--bg-app);
+}
+
+body.is-mobile .carpark-table td.loading-cell,
+body.is-mobile .carpark-table td.empty-cell {
+  border-bottom: none;
+}
+
+/* Side-by-side Private Car & Motorcycle panels */
+body.is-mobile .carpark-table td.td-space {
+  background: #f8fafc;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 8px;
+  text-align: left;
+}
+
+body.is-mobile .space-cell-stack {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  align-items: stretch;
+  gap: 6px;
+}
+
+body.is-mobile .mobile-col-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+body.is-mobile .vacancy-badge {
+  width: 100%;
+  flex-direction: row;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 8px;
+}
+
+body.is-mobile .vacancy-status {
+  margin-top: 0;
+}
+
+body.is-mobile .fee-list {
+  background: #ffffff;
+  font-size: 0.7rem;
+}
+
+/* Card Footer: Extra chips + Locate on Map button */
+body.is-mobile .carpark-table td:nth-child(4) {
+  grid-column: 1 / 2;
+  display: flex;
+  align-items: center;
+}
+
+body.is-mobile .carpark-table td.td-action {
+  grid-column: 2 / 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+body.is-mobile .btn-locate {
+  padding: 7px 14px;
+  font-size: 0.8rem;
+  border-radius: 8px;
+}
+
+/* Mobile Map Panel */
+body.is-mobile .workspace.mode-map .map-panel {
+  height: 70dvh;
+  min-height: 430px;
+}
+
+body.is-mobile .map-overlay-top {
+  top: 8px;
+  left: 8px;
+  right: 46px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 3px;
+  -webkit-overflow-scrolling: touch;
+}
+
+body.is-mobile .map-style-card,
+body.is-mobile .map-toggle-chip,
+body.is-mobile .map-chip-btn {
+  flex-shrink: 0;
+  font-size: 0.74rem;
+  padding: 5px 9px;
+}
+
+body.is-mobile .map-legend-card {
+  bottom: 10px;
+  left: 8px;
+  right: 8px;
+  max-width: none;
+  font-size: 0.71rem;
+  padding: 6px 10px;
+}
+
+body.is-mobile .geo-toast {
+  bottom: 16px;
+  left: 12px;
+  right: 12px;
+  max-width: none;
+  text-align: center;
+}
+
+body.is-mobile .site-footer {
+  padding: 10px 14px;
+}
+
+body.is-mobile .footer-inner {
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+}
+
+body.is-mobile .fablab-logo {
+  height: 38px;
+}
+
+body.is-mobile .footer-meta {
+  text-align: center;
+  font-size: 0.7rem;
 }

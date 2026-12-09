@@ -54,7 +54,58 @@ const state = {
   recCollapsed: false,
   recommendedIds: new Map(), // carparkId -> rank (1..3)
   topRecommended: [],
+  isMobile: false,
+  deviceType: "desktop", // "desktop" | "mobile"
+  autoSwitchedFromSplit: false,
+  pendingMapUserFrame: false,
 };
+
+/* ==================== Device Detection ==================== */
+function detectIsMobileDevice() {
+  if (navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean") {
+    if (navigator.userAgentData.mobile) return true;
+  }
+  const ua = navigator.userAgent || "";
+  const mobileUaRegex = /Android|webOS|iPhone|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i;
+  if (mobileUaRegex.test(ua)) return true;
+
+  // Touch-primary narrow screen or small phone viewport
+  const coarseNarrow =
+    window.matchMedia &&
+    window.matchMedia("(pointer: coarse) and (max-width: 820px)").matches;
+  if (coarseNarrow) return true;
+
+  return window.innerWidth <= 768;
+}
+
+function applyDeviceDetection(isInitial = false) {
+  const isMobile = detectIsMobileDevice();
+  const prevIsMobile = state.isMobile;
+  state.isMobile = isMobile;
+  state.deviceType = isMobile ? "mobile" : "desktop";
+
+  document.documentElement.dataset.device = state.deviceType;
+  document.body.classList.toggle("is-mobile", isMobile);
+  document.body.classList.toggle("is-desktop", !isMobile);
+
+  const badge = document.getElementById("deviceBadge");
+  if (badge) {
+    badge.textContent = isMobile ? "📱 手機版" : "💻 電腦版";
+    badge.className = `device-badge ${isMobile ? "badge-mobile" : "badge-desktop"}`;
+  }
+
+  if (isMobile) {
+    // On mobile, avoid stacked split view (which causes page scroll-jank & map scroll-trapping); default cleanly to list view
+    if (isInitial || state.viewMode === "split") {
+      state.autoSwitchedFromSplit = true;
+      setViewMode("list");
+    }
+  } else if (!isInitial && prevIsMobile && !isMobile && state.autoSwitchedFromSplit) {
+    // Restore original desktop split layout if window resized back to desktop
+    state.autoSwitchedFromSplit = false;
+    setViewMode("split");
+  }
+}
 
 /* ==================== Helpers ==================== */
 function formatPriceLines(raw) {
@@ -613,6 +664,7 @@ function renderTable() {
           </td>
           <td class="td-space">
             <div class="space-cell-stack">
+              <span class="mobile-col-label">🚗 私家車空位</span>
               <div class="vacancy-badge ${cp.car.status}">
                 <span class="vacancy-num">${escapeHtml(cp.car.display)}</span>
                 <span class="vacancy-status">${escapeHtml(cp.car.statusText)}</span>
@@ -622,6 +674,7 @@ function renderTable() {
           </td>
           <td class="td-space">
             <div class="space-cell-stack">
+              <span class="mobile-col-label">🛵 電單車空位</span>
               <div class="vacancy-badge ${cp.moto.status}">
                 <span class="vacancy-num">${escapeHtml(cp.moto.display)}</span>
                 <span class="vacancy-status">${escapeHtml(cp.moto.statusText)}</span>
@@ -1098,7 +1151,10 @@ function syncMapMarkers() {
   }
 }
 
-function selectCarpark(id, { flyTo = true, scrollRow = false, switchFromList = false } = {}) {
+function selectCarpark(
+  id,
+  { flyTo = true, scrollRow = false, switchFromList = false, openPopup = true } = {}
+) {
   const cp = state.carparks.find((item) => item.id === id);
   if (!cp) return;
 
@@ -1106,15 +1162,16 @@ function selectCarpark(id, { flyTo = true, scrollRow = false, switchFromList = f
 
   // If user clicked "定位" while in list-only mode, switch view so map is visible
   if (switchFromList && state.viewMode === "list") {
-    const targetView = window.innerWidth <= 768 ? "map" : "split";
+    const targetView = state.isMobile ? "map" : "split";
     setViewMode(targetView);
   }
 
-  // Highlight table row
+  // Highlight table row (never scroll page on mobile unless explicitly in desktop split list)
+  const allowRowScroll = scrollRow && !state.isMobile && state.viewMode !== "map";
   document.querySelectorAll("#carparkTableBody tr").forEach((tr) => {
     const match = tr.dataset.id === id;
     tr.classList.toggle("selected", match);
-    if (match && scrollRow) {
+    if (match && allowRowScroll) {
       tr.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   });
@@ -1124,7 +1181,9 @@ function selectCarpark(id, { flyTo = true, scrollRow = false, switchFromList = f
     rec.el.classList.toggle("is-selected", markerId === id);
   });
 
-  if (state.map && cp.lat && cp.lng) {
+  // Only manipulate map camera/popup when map panel is actually visible
+  const mapIsVisible = state.viewMode !== "list";
+  if (state.map && cp.lat && cp.lng && mapIsVisible) {
     if (state.activePopup) {
       state.activePopup.remove();
     }
@@ -1138,23 +1197,27 @@ function selectCarpark(id, { flyTo = true, scrollRow = false, switchFromList = f
       });
     }
 
-    const popup = new maplibregl.Popup({
-      offset: 36,
-      closeButton: true,
-      closeOnClick: false,
-      maxWidth: "330px",
-    })
-      .setLngLat([cp.lng, cp.lat])
-      .setHTML(buildPopupHtml(cp))
-      .addTo(state.map);
+    if (openPopup) {
+      // CRITICAL: focusAfterOpen: false prevents browser from auto-scrolling page down to the map popup
+      const popup = new maplibregl.Popup({
+        offset: 36,
+        closeButton: true,
+        closeOnClick: false,
+        focusAfterOpen: false,
+        maxWidth: "330px",
+      })
+        .setLngLat([cp.lng, cp.lat])
+        .setHTML(buildPopupHtml(cp))
+        .addTo(state.map);
 
-    popup.on("close", () => {
-      if (state.activePopup === popup) {
-        state.activePopup = null;
-      }
-    });
+      popup.on("close", () => {
+        if (state.activePopup === popup) {
+          state.activePopup = null;
+        }
+      });
 
-    state.activePopup = popup;
+      state.activePopup = popup;
+    }
   }
 }
 
@@ -1191,7 +1254,38 @@ function setLocateButtonsState({ locating = false, active = false }) {
   });
 }
 
+function frameUserAndTopRecommended() {
+  if (!state.map || !state.userLocation) return;
+  const { lat, lng } = state.userLocation;
+  state.map.resize();
+  const top1 = state.topRecommended[0];
+  if (top1 && top1.distanceMeters !== null && top1.distanceMeters <= 5000) {
+    const bounds = new maplibregl.LngLatBounds([lng, lat], [lng, lat]).extend([
+      top1.lng,
+      top1.lat,
+    ]);
+    state.map.fitBounds(bounds, {
+      padding: { top: 80, bottom: 80, left: 60, right: 60 },
+      maxZoom: 15.6,
+      duration: 850,
+    });
+    selectCarpark(top1.id, {
+      flyTo: false,
+      scrollRow: !state.isMobile,
+      openPopup: true,
+    });
+  } else {
+    state.map.flyTo({
+      center: [lng, lat],
+      zoom: 15.2,
+      duration: 850,
+      essential: true,
+    });
+  }
+}
+
 function updateUserLocation(lat, lng, accuracy, shouldFly = false) {
+  const savedScrollY = window.scrollY;
   state.userLocation = { lat, lng, accuracy };
 
   // Recompute distances for all car parks
@@ -1210,7 +1304,11 @@ function updateUserLocation(lat, lng, accuracy, shouldFly = false) {
       state.userMarker = new maplibregl.Marker({ element: el, anchor: "center" })
         .setLngLat([lng, lat])
         .setPopup(
-          new maplibregl.Popup({ offset: 14, closeButton: false }).setHTML(
+          new maplibregl.Popup({
+            offset: 14,
+            closeButton: false,
+            focusAfterOpen: false,
+          }).setHTML(
             `<div style="padding:8px 10px;font-size:0.8rem;font-weight:600;color:#1d4ed8;">📍 您的目前位置</div>`
           )
         )
@@ -1223,27 +1321,23 @@ function updateUserLocation(lat, lng, accuracy, shouldFly = false) {
   applyFiltersAndRender(false);
 
   if (shouldFly && state.map) {
-    state.map.resize();
-    const top1 = state.topRecommended[0];
-    if (top1 && top1.distanceMeters !== null && top1.distanceMeters <= 5000) {
-      const bounds = new maplibregl.LngLatBounds([lng, lat], [lng, lat]).extend([
-        top1.lng,
-        top1.lat,
-      ]);
-      state.map.fitBounds(bounds, {
-        padding: { top: 90, bottom: 90, left: 90, right: 90 },
-        maxZoom: 15.6,
-        duration: 900,
-      });
-      selectCarpark(top1.id, { flyTo: false, scrollRow: true });
+    const mapIsVisible = state.viewMode !== "list";
+    if (mapIsVisible) {
+      state.pendingMapUserFrame = false;
+      frameUserAndTopRecommended();
     } else {
-      state.map.flyTo({
-        center: [lng, lat],
-        zoom: 15.2,
-        duration: 900,
-        essential: true,
-      });
+      // Map is currently hidden (e.g. mobile List view): do NOT jump or scroll to map; remember to frame when user opens Map tab
+      state.pendingMapUserFrame = true;
+      if (state.topRecommended[0]) {
+        state.selectedId = state.topRecommended[0].id;
+        renderTable();
+      }
     }
+  }
+
+  // Ensure mobile browser scroll position is never yanked when geolocation updates
+  if (state.isMobile && state.viewMode === "list") {
+    window.scrollTo({ top: savedScrollY, behavior: "instant" });
   }
 }
 
@@ -1274,16 +1368,22 @@ function requestUserLocation({ switchToDistanceSort = true } = {}) {
         : "列表已按距離排序";
       showGeoToast(`已定位您的位置！${recMsg}`, 5000);
 
-      // Start live watch if not already watching
+      // Start live watch if not already watching (only re-render when user moves >= 15m to avoid GPS jitter interrupts on mobile)
       if (state.geoWatchId === null) {
         state.geoWatchId = navigator.geolocation.watchPosition(
           (watchPos) => {
-            updateUserLocation(
-              watchPos.coords.latitude,
-              watchPos.coords.longitude,
-              watchPos.coords.accuracy,
-              false
-            );
+            const newLat = watchPos.coords.latitude;
+            const newLng = watchPos.coords.longitude;
+            if (state.userLocation) {
+              const movedMeters = haversineMeters(
+                state.userLocation.lat,
+                state.userLocation.lng,
+                newLat,
+                newLng
+              );
+              if (movedMeters < 15) return;
+            }
+            updateUserLocation(newLat, newLng, watchPos.coords.accuracy, false);
           },
           () => {},
           { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
@@ -1312,18 +1412,24 @@ function requestUserLocation({ switchToDistanceSort = true } = {}) {
 
 /* ==================== View Mode & UI Events ==================== */
 function setViewMode(mode) {
-  state.viewMode = mode;
+  // On mobile devices, redirect "split" requests to "list" so mobile always uses optimized single-panel tabs
+  const effectiveMode = state.isMobile && mode === "split" ? "list" : mode;
+  state.viewMode = effectiveMode;
   const workspace = document.getElementById("workspace");
-  workspace.className = `workspace mode-${mode}`;
+  workspace.className = `workspace mode-${effectiveMode}`;
 
   document.querySelectorAll(".view-tab").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === mode);
+    btn.classList.toggle("active", btn.dataset.view === effectiveMode);
   });
 
-  if (state.map && mode !== "list") {
+  if (state.map && effectiveMode !== "list") {
     setTimeout(() => {
       state.map.resize();
       syncMapMarkers();
+      if (state.pendingMapUserFrame && state.userLocation) {
+        state.pendingMapUserFrame = false;
+        frameUserAndTopRecommended();
+      }
     }, 60);
   }
 }
@@ -1480,8 +1586,18 @@ function bindEvents() {
 
 /* ==================== Bootstrap ==================== */
 async function init() {
+  applyDeviceDetection(true);
   bindEvents();
   initMap();
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => applyDeviceDetection(false), 120);
+  });
+  window.addEventListener("orientationchange", () => {
+    setTimeout(() => applyDeviceDetection(false), 150);
+  });
 
   // 1. Load local fallback coordinates & snapshot for instant boot
   const fallback = await loadFallbackData();
