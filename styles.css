@@ -399,6 +399,311 @@ body {
   border-color: var(--brand-primary);
 }
 
+.btn-geolocate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid #0284c7;
+  background: #eff6ff;
+  color: #0369a1;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-geolocate:hover,
+.btn-geolocate.active {
+  background: var(--brand-primary);
+  color: #ffffff;
+}
+
+.btn-geolocate.locating svg,
+.map-chip-locate.locating svg {
+  animation: spin 1s linear infinite;
+}
+
+/* ==================== Nearest Recommended Car Parks Strip ==================== */
+.rec-strip {
+  background: linear-gradient(135deg, #f0f9ff 0%, #ecfdf5 100%);
+  border-bottom: 1px solid #bae6fd;
+  padding: 9px 20px 11px;
+  flex-shrink: 0;
+}
+
+.rec-strip[hidden] {
+  display: none !important;
+}
+
+.rec-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rec-title-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  color: var(--text-primary);
+}
+
+.rec-star-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #0284c7, #0d9488);
+  color: #ffffff;
+  font-size: 0.78rem;
+}
+
+.rec-subtitle {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.rec-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rec-mode-pills {
+  display: inline-flex;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.rec-mode-btn {
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.rec-mode-btn:hover {
+  color: var(--text-primary);
+}
+
+.rec-mode-btn.active {
+  background: var(--brand-primary);
+  color: #ffffff;
+}
+
+.rec-toggle-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.rec-toggle-btn:hover {
+  color: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.rec-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.rec-cards-grid[hidden] {
+  display: none !important;
+}
+
+.rec-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 8px 12px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.rec-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--brand-primary);
+  box-shadow: var(--shadow-md);
+}
+
+.rec-card.is-top1 {
+  border: 1.5px solid #0284c7;
+  background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%);
+}
+
+.rec-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rec-rank-badge {
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.rec-card.is-top1 .rec-rank-badge {
+  background: linear-gradient(135deg, #0284c7, #0d9488);
+  color: #ffffff;
+}
+
+.rec-dist-pill {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.rec-card-name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rec-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rec-spaces-inline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.rec-mini-slot {
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+
+.rec-mini-slot.ample {
+  background: var(--status-ample-bg);
+  color: var(--status-ample-text);
+  border-color: var(--status-ample-border);
+}
+
+.rec-mini-slot.low {
+  background: var(--status-low-bg);
+  color: var(--status-low-text);
+  border-color: var(--status-low-border);
+}
+
+.rec-mini-slot.full {
+  background: var(--status-full-bg);
+  color: var(--status-full-text);
+  border-color: var(--status-full-border);
+}
+
+.rec-mini-slot.na {
+  background: var(--status-na-bg);
+  color: var(--status-na-text);
+  border-color: var(--status-na-border);
+}
+
+.rec-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--brand-primary);
+  text-decoration: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+}
+
+.rec-nav-link:hover {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-color: var(--brand-primary);
+}
+
+.rec-tag {
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #0284c7, #0d9488);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+/* Recommended crown on OpenFreeMap detailed marker */
+.cp-rec-crown {
+  display: none;
+  background: linear-gradient(135deg, #0284c7, #0d9488);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-bottom: 2px;
+  box-shadow: 0 2px 5px rgba(2, 132, 199, 0.35);
+  white-space: nowrap;
+}
+
+.cp-marker.is-recommended .cp-rec-crown {
+  display: inline-block;
+}
+
+.cp-marker.is-recommended .cp-marker-pill {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2.5px rgba(13, 148, 136, 0.3), 0 4px 12px rgba(15, 23, 42, 0.25);
+}
+
 /* ==================== Main Workspace ==================== */
 .workspace {
   flex: 1;
@@ -630,9 +935,56 @@ body {
   line-height: 1.35;
 }
 
-/* Vacancy Badges in Table */
+/* Vacancy Badges & Separate Fee Info in Table */
 .td-space {
   text-align: center;
+  vertical-align: top;
+}
+
+.space-cell-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: 175px;
+}
+
+.fee-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.69rem;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  padding: 4px 6px;
+  text-align: left;
+  width: 100%;
+  word-break: break-word;
+}
+
+.fee-list.fee-empty {
+  color: var(--text-muted);
+  text-align: center;
+  background: transparent;
+  border-color: transparent;
+  padding: 2px 4px;
+}
+
+.fee-line {
+  display: block;
+}
+
+.distance-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
   white-space: nowrap;
 }
 
@@ -834,6 +1186,79 @@ body {
   border-color: var(--brand-primary);
 }
 
+.map-chip-locate {
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.map-chip-locate.active {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-color: var(--brand-primary);
+}
+
+.geo-toast {
+  position: fixed;
+  bottom: 72px;
+  right: 20px;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 500;
+  padding: 9px 14px;
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  max-width: min(360px, calc(100vw - 32px));
+}
+
+/* ==================== User Geolocation Marker ==================== */
+.user-location-marker {
+  width: 22px;
+  height: 22px;
+  pointer-events: auto;
+}
+
+.user-location-inner {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.user-location-pulse {
+  position: absolute;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: rgba(37, 99, 235, 0.25);
+  border: 1.5px solid rgba(37, 99, 235, 0.55);
+  animation: userRadar 2s ease-out infinite;
+}
+
+.user-location-dot {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.55);
+}
+
+@keyframes userRadar {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
 .map-legend-card {
   position: absolute;
   bottom: 14px;
@@ -857,6 +1282,10 @@ body {
   flex-wrap: wrap;
 }
 
+.legend-row[hidden] {
+  display: none !important;
+}
+
 .legend-pill-demo {
   display: inline-flex;
   border-radius: 999px;
@@ -877,6 +1306,135 @@ body {
   background: #f0fdfa;
   color: #0f766e;
   padding: 2px 7px;
+}
+
+.cluster-legend-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.74rem;
+}
+
+.c-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.c-dot::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+}
+
+.c-dot.ample::before {
+  background: #10b981;
+}
+
+.c-dot.low::before {
+  background: #f59e0b;
+}
+
+.c-dot.full::before {
+  background: #ef4444;
+}
+
+/* ==================== Zoomed-out Area Cluster Dots ==================== */
+/* IMPORTANT: Do NOT set position: relative on .cp-cluster because MapLibre sets .maplibregl-marker { position: absolute } on this root element */
+.cp-cluster {
+  cursor: pointer;
+  user-select: none;
+}
+
+.cp-cluster:hover {
+  z-index: 60 !important;
+}
+
+.cp-cluster-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cp-cluster-circle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #ffffff;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.28);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1.05;
+}
+
+.cp-cluster:hover .cp-cluster-circle {
+  transform: scale(1.1);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.36);
+}
+
+.cp-cluster-circle.ample {
+  background: radial-gradient(circle at 30% 30%, #10b981, #059669);
+  box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.22), 0 4px 14px rgba(15, 23, 42, 0.25);
+}
+
+.cp-cluster-circle.low {
+  background: radial-gradient(circle at 30% 30%, #f59e0b, #d97706);
+  box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.24), 0 4px 14px rgba(15, 23, 42, 0.25);
+}
+
+.cp-cluster-circle.full {
+  background: radial-gradient(circle at 30% 30%, #ef4444, #dc2626);
+  box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.24), 0 4px 14px rgba(15, 23, 42, 0.25);
+}
+
+.cp-cluster-circle.na {
+  background: radial-gradient(circle at 30% 30%, #94a3b8, #64748b);
+  box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.22), 0 4px 12px rgba(15, 23, 42, 0.2);
+}
+
+.cp-cluster-total {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.cp-cluster-sub {
+  font-size: 9.5px;
+  font-weight: 600;
+  opacity: 0.92;
+  margin-top: 1px;
+}
+
+.cp-cluster-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: rgba(15, 23, 42, 0.94);
+  color: #ffffff;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.3);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.cp-cluster:hover .cp-cluster-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
 }
 
 /* ==================== Custom Dual Car + Moto Markers ==================== */
@@ -1111,6 +1669,68 @@ body {
   color: var(--text-secondary);
 }
 
+.popup-fees-section {
+  border-top: 1px solid var(--border-color);
+  padding: 8px 0;
+  margin-bottom: 4px;
+}
+
+.popup-fees-heading {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.popup-fees-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.popup-fee-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 0.71rem;
+  line-height: 1.38;
+  color: var(--text-secondary);
+}
+
+.popup-fee-title {
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.popup-fee-title svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.popup-fee-line {
+  display: block;
+}
+
+.popup-distance-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  padding: 3px 8px;
+  margin-bottom: 8px;
+}
+
 .popup-details div strong {
   color: var(--text-primary);
 }
@@ -1190,6 +1810,10 @@ body {
 
 /* ==================== Responsive Design ==================== */
 @media (max-width: 1024px) {
+  .rec-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
   .workspace.mode-split {
     grid-template-columns: 1fr;
     grid-template-rows: 48% 52%;

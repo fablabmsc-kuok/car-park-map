@@ -149,10 +149,45 @@
         <select id="sortSelect" class="select-control" aria-label="排序方式">
           <option value="car_desc">私家車空位（多 → 少）</option>
           <option value="moto_desc">電單車空位（多 → 少）</option>
+          <option value="distance_asc">距離最近（需啟用定位）</option>
           <option value="name_asc">停車場名稱排序</option>
           <option value="zone_asc">按區域排序</option>
         </select>
+
+        <!-- User Geolocation Button (also accessible in List-only mode) -->
+        <button type="button" class="btn-geolocate" id="toolbarLocateBtn" title="定位目前所在位置並顯示最近推薦停車場">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+            <circle cx="12" cy="12" r="7"></circle>
+          </svg>
+          <span>我的位置</span>
+        </button>
       </div>
+    </section>
+
+    <!-- Nearest Recommended Car Parks Strip (shown when "我的位置" is active) -->
+    <section class="rec-strip" id="recStrip" aria-label="最近推薦停車場" hidden>
+      <div class="rec-header">
+        <div class="rec-title-group">
+          <span class="rec-star-icon" aria-hidden="true">★</span>
+          <strong>我的位置 · 最近推薦停車場</strong>
+          <span class="rec-subtitle">自動排除已滿及維護中車場，按距離由近至遠推薦</span>
+        </div>
+
+        <div class="rec-controls">
+          <div class="rec-mode-pills" role="group" aria-label="推薦車種偏好">
+            <button type="button" class="rec-mode-btn active" data-rec-mode="car">🚗 私家車有位</button>
+            <button type="button" class="rec-mode-btn" data-rec-mode="moto">🛵 電單車有位</button>
+            <button type="button" class="rec-mode-btn" data-rec-mode="any">綜合最近</button>
+          </div>
+          <button type="button" class="rec-toggle-btn" id="recCollapseBtn" title="收起或展開推薦清單">
+            收起
+          </button>
+        </div>
+      </div>
+
+      <div class="rec-cards-grid" id="recCardsGrid"></div>
     </section>
 
     <!-- Main Workspace (Split / List / Map) -->
@@ -184,7 +219,7 @@
                       <circle cx="7.5" cy="17" r="1.8"></circle>
                       <circle cx="16.5" cy="17" r="1.8"></circle>
                     </svg>
-                    私家車空位
+                    私家車空位 / 收費
                   </span>
                 </th>
                 <th class="col-space">
@@ -195,7 +230,7 @@
                       <path d="M8 16.5h5l3-6h-4l-2 3H7"></path>
                       <path d="M14 7.5h3l1.5 3"></path>
                     </svg>
-                    電單車空位
+                    電單車空位 / 收費
                   </span>
                 </th>
                 <th class="col-extra hide-in-split">其他資訊 / 更新時間</th>
@@ -231,6 +266,15 @@
             <span>常駐顯示名稱</span>
           </label>
 
+          <button type="button" class="map-chip-btn map-chip-locate" id="mapLocateBtn" title="使用 GPS / 瀏覽器定位我的目前位置">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+              <circle cx="12" cy="12" r="7"></circle>
+            </svg>
+            <span>我的位置</span>
+          </button>
+
           <button type="button" class="map-chip-btn" id="focusMscBtn" title="定位至澳門科學館一帶">
             定位科學館
           </button>
@@ -240,18 +284,29 @@
           </button>
         </div>
 
-        <!-- Floating Map Legend -->
-        <div class="map-legend-card" aria-label="地圖標記圖例">
-          <div class="legend-row">
+        <!-- Floating Map Legend (dynamically reflects cluster vs detailed mode) -->
+        <div class="map-legend-card" id="mapLegendCard" aria-label="地圖標記圖例">
+          <div class="legend-row" id="legendClusterRow">
+            <span class="cluster-legend-dots">
+              <span class="c-dot ample">充足</span>
+              <span class="c-dot low">緊張</span>
+              <span class="c-dot full">已滿</span>
+            </span>
+            <span class="legend-caption">圓點顯示該區範圍總空位數（點擊圓點或放大地圖查看各停車場私家車／電單車空位）</span>
+          </div>
+          <div class="legend-row" id="legendDetailRow" hidden>
             <span class="legend-pill-demo">
               <span class="demo-car">🚗 私家車</span>
               <span class="demo-moto">🛵 電單車</span>
             </span>
-            <span class="legend-caption">每個標記同時顯示私家車及電單車空位</span>
+            <span class="legend-caption">每個標記同時顯示私家車及電單車空位（縮小地圖可檢視分區總覽圓點）</span>
           </div>
         </div>
       </section>
     </main>
+
+    <!-- Geolocation Status Toast (visible across all view modes) -->
+    <div class="geo-toast" id="geoToast" role="status" aria-live="polite" hidden></div>
 
     <!-- Bottom Footer with Official FabLab Macao Science Center Logo -->
     <footer class="site-footer">

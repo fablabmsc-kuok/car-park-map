@@ -13,6 +13,7 @@ const REFRESH_INTERVAL_MS = 15000;
 const MSC_COORDS = [113.5566, 22.1862];
 const MACAU_DEFAULT_CENTER = [113.556, 22.168];
 const MACAU_DEFAULT_ZOOM = 12.3;
+const DETAIL_ZOOM_THRESHOLD = 14.3;
 
 const CAR_ICON_SVG = `
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
@@ -43,10 +44,56 @@ const state = {
   isLive: false,
   map: null,
   markersById: new Map(),
+  clusterMarkers: [],
   activePopup: null,
+  userLocation: null, // { lat, lng, accuracy }
+  userMarker: null,
+  geoWatchId: null,
+  geoToastTimer: null,
+  recMode: "car", // "car" | "moto" | "any"
+  recCollapsed: false,
+  recommendedIds: new Map(), // carparkId -> rank (1..3)
+  topRecommended: [],
 };
 
 /* ==================== Helpers ==================== */
+function formatPriceLines(raw) {
+  if (!raw) return [];
+  return String(raw)
+    .split(/##|\r?\n/)
+    .map((part) => part.trim())
+    .filter((part) => part && !/^[-—–\s]+$/.test(part));
+}
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatDistance(meters) {
+  if (meters == null || !Number.isFinite(meters)) return "";
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(2)} km`;
+}
+
+function showGeoToast(message, durationMs = 4000) {
+  const toast = document.getElementById("geoToast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+  if (state.geoToastTimer) clearTimeout(state.geoToastTimer);
+  if (durationMs > 0) {
+    state.geoToastTimer = setTimeout(() => {
+      toast.hidden = true;
+    }, durationMs);
+  }
+}
 function escapeHtml(str) {
   if (!str) return "";
   return String(str)
@@ -195,8 +242,14 @@ function mergeDatasets(realtimeItems) {
       contact: detail.contact || "",
       carPrice: detail.carPriceC || "",
       motoPrice: detail.motoPriceC || "",
+      carPriceLines: formatPriceLines(detail.carPriceC),
+      motoPriceLines: formatPriceLines(detail.motoPriceC),
       lat: hasValidCoords ? detail.lat : null,
       lng: hasValidCoords ? detail.lng : null,
+      distanceMeters:
+        hasValidCoords && state.userLocation
+          ? haversineMeters(state.userLocation.lat, state.userLocation.lng, detail.lat, detail.lng)
+          : null,
       car,
       moto,
       elcCnt: rt.elcCnt && /^\d+$/.test(rt.elcCnt) ? parseInt(rt.elcCnt, 10) : null,
@@ -242,8 +295,163 @@ async function refreshRealtimeData(isManual = false) {
   }
 }
 
+/* ==================== Nearest Recommended Car Parks ==================== */
+function computeRecommendations() {
+  state.recommendedIds.clear();
+  state.topRecommended = [];
+
+  if (!state.userLocation || state.carparks.length === 0) {
+    renderRecommendationStrip();
+    updateRecommendationLine();
+    return;
+  }
+
+  const candidates = state.carparks.filter((cp) => {
+    if (cp.inMaint || cp.distanceMeters === null) return false;
+    if (state.recMode === "car") return cp.car.value !== null && cp.car.value > 0;
+    if (state.recMode === "moto") return cp.moto.value !== null && cp.moto.value > 0;
+    return (
+      (cp.car.value !== null && cp.car.value > 0) ||
+      (cp.moto.value !== null && cp.moto.value > 0)
+    );
+  });
+
+  // Sort primarily by distance, with a small 45m tie-breaker penalty if spaces are extremely scarce (<=3)
+  candidates.sort((a, b) => {
+    const aFocusSpaces =
+      state.recMode === "car"
+        ? a.car.value
+        : state.recMode === "moto"
+        ? a.moto.value
+        : Math.max(a.car.value ?? 0, a.moto.value ?? 0);
+    const bFocusSpaces =
+      state.recMode === "car"
+        ? b.car.value
+        : state.recMode === "moto"
+        ? b.moto.value
+        : Math.max(b.car.value ?? 0, b.moto.value ?? 0);
+
+    const aScore = a.distanceMeters + (aFocusSpaces <= 3 ? 45 : 0);
+    const bScore = b.distanceMeters + (bFocusSpaces <= 3 ? 45 : 0);
+    return aScore - bScore;
+  });
+
+  const top3 = candidates.slice(0, 3);
+  top3.forEach((cp, idx) => {
+    state.recommendedIds.set(cp.id, idx + 1);
+  });
+  state.topRecommended = top3;
+
+  renderRecommendationStrip();
+  updateRecommendationLine();
+}
+
+function renderRecommendationStrip() {
+  const strip = document.getElementById("recStrip");
+  const grid = document.getElementById("recCardsGrid");
+  if (!strip || !grid) return;
+
+  if (!state.userLocation) {
+    strip.hidden = true;
+    return;
+  }
+
+  strip.hidden = false;
+  grid.hidden = state.recCollapsed;
+
+  if (state.topRecommended.length === 0) {
+    grid.innerHTML = `
+      <div style="grid-column: 1 / -1; font-size: 0.8rem; color: var(--text-secondary); padding: 4px 2px;">
+        目前附近暫無符合所選車種且尚有空位的停車場，請嘗試切換上方車種偏好。
+      </div>`;
+    return;
+  }
+
+  grid.innerHTML = state.topRecommended
+    .map((cp, idx) => {
+      const rank = idx + 1;
+      const rankLabel = rank === 1 ? "★ 首選最近推薦" : `推薦 #${rank}`;
+      const navUrl = `https://www.google.com/maps/dir/?api=1&destination=${cp.lat},${cp.lng}&travelmode=driving`;
+
+      return `
+        <div class="rec-card ${rank === 1 ? "is-top1" : ""}" data-rec-id="${escapeHtml(cp.id)}">
+          <div class="rec-card-top">
+            <span class="rec-rank-badge">${rankLabel}</span>
+            <span class="rec-dist-pill">📍 ${escapeHtml(formatDistance(cp.distanceMeters))}</span>
+          </div>
+          <div class="rec-card-name" title="${escapeHtml(cp.name)}">${escapeHtml(cp.name)}</div>
+          <div class="rec-card-bottom">
+            <div class="rec-spaces-inline">
+              <span class="rec-mini-slot ${cp.car.status}">🚗 ${escapeHtml(cp.car.display)}</span>
+              <span class="rec-mini-slot ${cp.moto.status}">🛵 ${escapeHtml(cp.moto.display)}</span>
+            </div>
+            <a
+              href="${navUrl}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="rec-nav-link"
+              title="開啟 Google 地圖路線導航"
+            >
+              導航 ↗
+            </a>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function updateRecommendationLine() {
+  const map = state.map;
+  if (!map || !map.isStyleLoaded()) return;
+
+  const sourceId = "rec-guide-source";
+  const layerId = "rec-guide-layer";
+  const top1 = state.topRecommended[0];
+
+  const geojson =
+    state.userLocation && top1 && top1.lat && top1.lng
+      ? {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [state.userLocation.lng, state.userLocation.lat],
+              [top1.lng, top1.lat],
+            ],
+          },
+        }
+      : {
+          type: "FeatureCollection",
+          features: [],
+        };
+
+  const existingSource = map.getSource(sourceId);
+  if (existingSource) {
+    existingSource.setData(geojson);
+  } else {
+    map.addSource(sourceId, { type: "geojson", data: geojson });
+    map.addLayer({
+      id: layerId,
+      type: "line",
+      source: sourceId,
+      layout: {
+        "line-cap": "round",
+        "line-join": "round",
+      },
+      paint: {
+        "line-color": "#0284c7",
+        "line-width": 3,
+        "line-dasharray": [2, 2.2],
+        "line-opacity": 0.82,
+      },
+    });
+  }
+}
+
 /* ==================== Filtering & Sorting ==================== */
 function applyFiltersAndRender(shouldFitZone = false) {
+  computeRecommendations();
   const q = state.searchQuery.trim().toLowerCase();
 
   const filtered = state.carparks.filter((cp) => {
@@ -280,6 +488,12 @@ function applyFiltersAndRender(shouldFitZone = false) {
   });
 
   filtered.sort((a, b) => {
+    if (state.sortBy === "distance_asc") {
+      const ad = a.distanceMeters ?? Number.POSITIVE_INFINITY;
+      const bd = b.distanceMeters ?? Number.POSITIVE_INFINITY;
+      if (ad !== bd) return ad - bd;
+      return a.name.localeCompare(b.name, "zh-Hant");
+    }
     if (state.sortBy === "car_desc") {
       const av = a.car.value ?? -1;
       const bv = b.car.value ?? -1;
@@ -361,6 +575,28 @@ function renderTable() {
         extraChips.push(`<span class="mini-chip">📞 ${escapeHtml(cp.contact)}</span>`);
       }
 
+      const carFeeHtml = cp.carPriceLines.length
+        ? `<div class="fee-list">${cp.carPriceLines
+            .map((line) => `<span class="fee-line">${escapeHtml(line)}</span>`)
+            .join("")}</div>`
+        : `<div class="fee-list fee-empty">無收費資料</div>`;
+
+      const motoFeeHtml = cp.motoPriceLines.length
+        ? `<div class="fee-list">${cp.motoPriceLines
+            .map((line) => `<span class="fee-line">${escapeHtml(line)}</span>`)
+            .join("")}</div>`
+        : `<div class="fee-list fee-empty">無收費資料</div>`;
+
+      const distanceBadge =
+        cp.distanceMeters !== null
+          ? `<span class="distance-tag">📍 ${escapeHtml(formatDistance(cp.distanceMeters))}</span>`
+          : "";
+
+      const recRank = state.recommendedIds.get(cp.id);
+      const recBadge = recRank
+        ? `<span class="rec-tag">★ ${recRank === 1 ? "首選推薦" : `推薦 #${recRank}`}</span>`
+        : "";
+
       return `
         <tr data-id="${escapeHtml(cp.id)}" class="${isSelected ? "selected" : ""}">
           <td>
@@ -368,21 +604,29 @@ function renderTable() {
               <div class="park-title-row">
                 <span class="park-name">${escapeHtml(cp.name)}</span>
                 <span class="zone-tag ${zoneClass}">${escapeHtml(cp.zone)}</span>
+                ${recBadge}
+                ${distanceBadge}
                 ${cp.inMaint ? '<span class="maint-tag">維護中</span>' : ""}
               </div>
               ${subtitle ? `<div class="park-subtext">${escapeHtml(subtitle)}</div>` : ""}
             </div>
           </td>
           <td class="td-space">
-            <div class="vacancy-badge ${cp.car.status}">
-              <span class="vacancy-num">${escapeHtml(cp.car.display)}</span>
-              <span class="vacancy-status">${escapeHtml(cp.car.statusText)}</span>
+            <div class="space-cell-stack">
+              <div class="vacancy-badge ${cp.car.status}">
+                <span class="vacancy-num">${escapeHtml(cp.car.display)}</span>
+                <span class="vacancy-status">${escapeHtml(cp.car.statusText)}</span>
+              </div>
+              ${carFeeHtml}
             </div>
           </td>
           <td class="td-space">
-            <div class="vacancy-badge ${cp.moto.status}">
-              <span class="vacancy-num">${escapeHtml(cp.moto.display)}</span>
-              <span class="vacancy-status">${escapeHtml(cp.moto.statusText)}</span>
+            <div class="space-cell-stack">
+              <div class="vacancy-badge ${cp.moto.status}">
+                <span class="vacancy-num">${escapeHtml(cp.moto.display)}</span>
+                <span class="vacancy-status">${escapeHtml(cp.moto.statusText)}</span>
+              </div>
+              ${motoFeeHtml}
             </div>
           </td>
           <td class="hide-in-split">
@@ -425,17 +669,26 @@ function initMap() {
   const updateZoomLabelClass = () => {
     const mapContainer = document.getElementById("map");
     if (!mapContainer) return;
-    if (state.alwaysShowLabels || map.getZoom() >= 14.5) {
+    if (state.alwaysShowLabels || map.getZoom() >= 14.8) {
       mapContainer.classList.add("show-all-labels");
     } else {
       mapContainer.classList.remove("show-all-labels");
     }
   };
 
-  map.on("zoomend", updateZoomLabelClass);
+  map.on("zoomend", () => {
+    updateZoomLabelClass();
+    syncMapMarkers();
+  });
+
   map.on("load", () => {
     updateZoomLabelClass();
     syncMapMarkers();
+    updateRecommendationLine();
+  });
+
+  map.on("style.load", () => {
+    updateRecommendationLine();
   });
 
   state.map = map;
@@ -460,15 +713,49 @@ function buildPopupHtml(cp) {
     extraLines.push(`<div><strong>電話：</strong>${escapeHtml(cp.contact)}</div>`);
   }
 
+  const carFeeLinesHtml = cp.carPriceLines.length
+    ? cp.carPriceLines.map((l) => `<span class="popup-fee-line">${escapeHtml(l)}</span>`).join("")
+    : `<span class="popup-fee-line">不設 / 無收費資料</span>`;
+
+  const motoFeeLinesHtml = cp.motoPriceLines.length
+    ? cp.motoPriceLines.map((l) => `<span class="popup-fee-line">${escapeHtml(l)}</span>`).join("")
+    : `<span class="popup-fee-line">不設 / 無收費資料</span>`;
+
+  const recRank = state.recommendedIds.get(cp.id);
+  const recBadgeHtml = recRank
+    ? `<span class="rec-tag">★ ${recRank === 1 ? "首選推薦" : `推薦 #${recRank}`}</span>`
+    : "";
+  const navUrl =
+    cp.lat && cp.lng
+      ? `https://www.google.com/maps/dir/?api=1&destination=${cp.lat},${cp.lng}&travelmode=driving`
+      : "";
+
+  const distanceHtml =
+    cp.distanceMeters !== null
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+           <div class="popup-distance-row" style="margin-bottom:0;">📍 距離您的位置：約 ${escapeHtml(
+             formatDistance(cp.distanceMeters)
+           )}</div>
+           ${
+             navUrl
+               ? `<a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="rec-nav-link">路線導航 ↗</a>`
+               : ""
+           }
+         </div>`
+      : "";
+
   return `
     <div class="popup-card">
       <div class="popup-header">
         <div class="popup-title-row">
           <h3 class="popup-title">${escapeHtml(cp.name)}</h3>
           <span class="zone-tag ${zoneClass}">${escapeHtml(cp.zone)}</span>
+          ${recBadgeHtml}
         </div>
         ${cp.pName ? `<p class="popup-subtitle">${escapeHtml(cp.pName)}</p>` : ""}
       </div>
+
+      ${distanceHtml}
 
       <div class="popup-spaces-grid">
         <div class="popup-space-box ${cp.car.status}">
@@ -480,6 +767,20 @@ function buildPopupHtml(cp) {
           <span class="popup-space-label">${MOTO_ICON_SVG} 電單車空位</span>
           <span class="popup-space-val">${escapeHtml(cp.moto.display)}</span>
           <span style="font-size:0.7rem;font-weight:600;">${escapeHtml(cp.moto.statusText)}</span>
+        </div>
+      </div>
+
+      <div class="popup-fees-section">
+        <div class="popup-fees-heading">收費標準（私家車 / 電單車分開）</div>
+        <div class="popup-fees-grid">
+          <div class="popup-fee-box">
+            <div class="popup-fee-title">${CAR_ICON_SVG} 私家車收費</div>
+            ${carFeeLinesHtml}
+          </div>
+          <div class="popup-fee-box">
+            <div class="popup-fee-title">${MOTO_ICON_SVG} 電單車收費</div>
+            ${motoFeeLinesHtml}
+          </div>
         </div>
       </div>
 
@@ -500,6 +801,7 @@ function createOrUpdateMarker(cp) {
     el.dataset.id = cp.id;
 
     el.innerHTML = `
+      <div class="cp-rec-crown"></div>
       <div class="cp-marker-label"></div>
       <div class="cp-marker-pill">
         <span class="cp-slot cp-slot-car" title="私家車空位">
@@ -542,16 +844,236 @@ function createOrUpdateMarker(cp) {
 
   el.classList.toggle("is-selected", cp.id === state.selectedId);
 
+  const recRank = state.recommendedIds.get(cp.id);
+  el.classList.toggle("is-recommended", Boolean(recRank));
+  const crownEl = el.querySelector(".cp-rec-crown");
+  if (crownEl) {
+    crownEl.textContent = recRank === 1 ? "★ 首選推薦" : recRank ? `★ 推薦 #${recRank}` : "";
+  }
+
   return record;
+}
+
+function clearClusterMarkers() {
+  state.clusterMarkers.forEach((m) => m.remove());
+  state.clusterMarkers = [];
+}
+
+function hideAllDetailedMarkers() {
+  state.markersById.forEach((rec) => {
+    if (rec.onMap) {
+      rec.marker.remove();
+      rec.onMap = false;
+    }
+  });
+}
+
+function updateLegendMode(isClusterMode) {
+  const clusterRow = document.getElementById("legendClusterRow");
+  const detailRow = document.getElementById("legendDetailRow");
+  if (clusterRow) clusterRow.hidden = !isClusterMode;
+  if (detailRow) detailRow.hidden = isClusterMode;
+}
+
+function buildAreaClusters(carparks, zoom) {
+  // Tighter screen radius + subdistrict boundary constraint keeps dots well-distributed and 100% on land
+  const radiusPx = zoom < 12.2 ? 42 : zoom < 13.3 ? 34 : 26;
+  const radiusSq = radiusPx * radiusPx;
+
+  const projected = carparks.map((cp) => {
+    const pt = state.map.project([cp.lng, cp.lat]);
+    const areaKey = cp.subdistrict || cp.zone || "澳門";
+    return { cp, x: pt.x, y: pt.y, areaKey };
+  });
+
+  const clusters = [];
+  projected.forEach((item) => {
+    let targetCluster = null;
+    let bestDistSq = radiusSq;
+
+    for (let i = 0; i < clusters.length; i++) {
+      const c = clusters[i];
+      // Never merge across different subdistricts so each neighborhood keeps its own accurate dot
+      if (c.areaKey !== item.areaKey) continue;
+      const dx = item.x - c.x;
+      const dy = item.y - c.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        targetCluster = c;
+      }
+    }
+
+    if (targetCluster) {
+      const n = targetCluster.items.length;
+      targetCluster.x = (targetCluster.x * n + item.x) / (n + 1);
+      targetCluster.y = (targetCluster.y * n + item.y) / (n + 1);
+      targetCluster.sumLat += item.cp.lat;
+      targetCluster.sumLng += item.cp.lng;
+      targetCluster.items.push(item.cp);
+    } else {
+      clusters.push({
+        x: item.x,
+        y: item.y,
+        areaKey: item.areaKey,
+        sumLat: item.cp.lat,
+        sumLng: item.cp.lng,
+        items: [item.cp],
+      });
+    }
+  });
+
+  return clusters.map((c) => {
+    const count = c.items.length;
+    let totalCar = 0;
+    let totalMoto = 0;
+    let hasCar = false;
+    let hasMoto = false;
+
+    c.items.forEach((cp) => {
+      if (cp.car.value !== null) {
+        totalCar += cp.car.value;
+        hasCar = true;
+      }
+      if (cp.moto.value !== null) {
+        totalMoto += cp.moto.value;
+        hasMoto = true;
+      }
+    });
+
+    const hasAnySpaces = hasCar || hasMoto;
+    const totalSpaces = totalCar + totalMoto;
+    const avgPerPark = totalSpaces / count;
+
+    let status = "na";
+    if (hasAnySpaces) {
+      if (totalSpaces === 0 || (count === 1 && hasCar && totalCar === 0 && !hasMoto)) {
+        status = "full";
+      } else if (avgPerPark <= 12 || (hasCar && totalCar === 0)) {
+        status = totalSpaces <= 5 ? "full" : "low";
+      } else if (avgPerPark <= 35) {
+        status = "low";
+      } else {
+        status = "ample";
+      }
+    }
+
+    return {
+      lat: c.sumLat / count,
+      lng: c.sumLng / count,
+      items: c.items,
+      count,
+      totalCar,
+      totalMoto,
+      hasCar,
+      hasMoto,
+      totalSpaces,
+      hasAnySpaces,
+      status,
+      areaLabel: count === 1 ? c.items[0].name : `${c.areaKey}`,
+    };
+  });
+}
+
+function renderClusterMarkers(validCarparks, zoom) {
+  hideAllDetailedMarkers();
+  clearClusterMarkers();
+
+  const clusters = buildAreaClusters(validCarparks, zoom);
+
+  clusters.forEach((cluster) => {
+    const el = document.createElement("div");
+    el.className = "cp-cluster";
+
+    const size =
+      cluster.count >= 8 ? 54 : cluster.count >= 4 ? 48 : cluster.count >= 2 ? 43 : 38;
+    const fontSize =
+      cluster.count >= 8 ? 13 : cluster.count >= 4 ? 12 : cluster.count >= 2 ? 11.5 : 11;
+
+    const totalDisplay = cluster.hasAnySpaces
+      ? cluster.totalSpaces >= 1000
+        ? `${(cluster.totalSpaces / 1000).toFixed(1)}k`
+        : String(cluster.totalSpaces)
+      : "—";
+
+    const subText = `${cluster.count}場`;
+    const carText = cluster.hasCar ? cluster.totalCar.toLocaleString("en-US") : "—";
+    const motoText = cluster.hasMoto ? cluster.totalMoto.toLocaleString("en-US") : "—";
+
+    el.innerHTML = `
+      <div class="cp-cluster-inner">
+        <div class="cp-cluster-tooltip">
+          <strong>${escapeHtml(cluster.areaLabel)}</strong>${
+            cluster.count > 1 ? `（${cluster.count} 個停車場）` : ""
+          }<br/>
+          🚗 私家車：${carText} ｜ 🛵 電單車：${motoText}
+        </div>
+        <div class="cp-cluster-circle ${cluster.status}" style="width:${size}px;height:${size}px;">
+          <span class="cp-cluster-total" style="font-size:${fontSize}px;">${escapeHtml(totalDisplay)}</span>
+          <span class="cp-cluster-sub">${escapeHtml(subText)}</span>
+        </div>
+      </div>
+    `;
+
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (cluster.count === 1) {
+        selectCarpark(cluster.items[0].id, { flyTo: true, scrollRow: true });
+        return;
+      }
+
+      const bounds = cluster.items.reduce(
+        (b, cp) => b.extend([cp.lng, cp.lat]),
+        new maplibregl.LngLatBounds(
+          [cluster.items[0].lng, cluster.items[0].lat],
+          [cluster.items[0].lng, cluster.items[0].lat]
+        )
+      );
+
+      // Fit cluster bounds, ensuring we zoom in noticeably toward detailed view
+      const currentZoom = state.map.getZoom();
+      if (currentZoom >= 13.2) {
+        state.map.flyTo({
+          center: [cluster.lng, cluster.lat],
+          zoom: Math.max(DETAIL_ZOOM_THRESHOLD + 0.5, currentZoom + 1.4),
+          duration: 750,
+        });
+      } else {
+        state.map.fitBounds(bounds, {
+          padding: 70,
+          maxZoom: 15.2,
+          duration: 750,
+        });
+      }
+    });
+
+    const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+      .setLngLat([cluster.lng, cluster.lat])
+      .addTo(state.map);
+
+    state.clusterMarkers.push(marker);
+  });
 }
 
 function syncMapMarkers() {
   if (!state.map) return;
 
+  const validCarparks = state.filtered.filter((cp) => cp.lat && cp.lng);
+  const zoom = state.map.getZoom();
+  const useClusterMode = zoom < DETAIL_ZOOM_THRESHOLD && validCarparks.length > 3;
+
+  updateLegendMode(useClusterMode);
+
+  if (useClusterMode) {
+    renderClusterMarkers(validCarparks, zoom);
+    return;
+  }
+
+  // Detailed mode: show dual Car + Moto markers
+  clearClusterMarkers();
   const visibleIds = new Set();
 
-  state.filtered.forEach((cp) => {
-    if (!cp.lat || !cp.lng) return;
+  validCarparks.forEach((cp) => {
     visibleIds.add(cp.id);
     const rec = createOrUpdateMarker(cp);
     if (!rec.onMap) {
@@ -653,6 +1175,141 @@ function fitMapToFiltered() {
   state.map.fitBounds(bounds, { padding: 58, maxZoom: 15.2, duration: 800 });
 }
 
+/* ==================== User Geolocation ==================== */
+function setLocateButtonsState({ locating = false, active = false }) {
+  ["toolbarLocateBtn", "mapLocateBtn"].forEach((btnId) => {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.classList.toggle("locating", locating);
+    btn.classList.toggle("active", active);
+    const label = btn.querySelector("span");
+    if (label) {
+      if (locating) label.textContent = "定位中…";
+      else if (active) label.textContent = "已定位";
+      else label.textContent = "我的位置";
+    }
+  });
+}
+
+function updateUserLocation(lat, lng, accuracy, shouldFly = false) {
+  state.userLocation = { lat, lng, accuracy };
+
+  // Recompute distances for all car parks
+  state.carparks.forEach((cp) => {
+    cp.distanceMeters =
+      cp.lat && cp.lng ? haversineMeters(lat, lng, cp.lat, cp.lng) : null;
+  });
+
+  // Update or create pulsing blue user location marker on OpenFreeMap
+  if (state.map) {
+    if (!state.userMarker) {
+      const el = document.createElement("div");
+      el.className = "user-location-marker";
+      el.title = "您的目前位置";
+      el.innerHTML = `<div class="user-location-inner"><span class="user-location-pulse"></span><span class="user-location-dot"></span></div>`;
+      state.userMarker = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat([lng, lat])
+        .setPopup(
+          new maplibregl.Popup({ offset: 14, closeButton: false }).setHTML(
+            `<div style="padding:8px 10px;font-size:0.8rem;font-weight:600;color:#1d4ed8;">📍 您的目前位置</div>`
+          )
+        )
+        .addTo(state.map);
+    } else {
+      state.userMarker.setLngLat([lng, lat]);
+    }
+  }
+
+  applyFiltersAndRender(false);
+
+  if (shouldFly && state.map) {
+    state.map.resize();
+    const top1 = state.topRecommended[0];
+    if (top1 && top1.distanceMeters !== null && top1.distanceMeters <= 5000) {
+      const bounds = new maplibregl.LngLatBounds([lng, lat], [lng, lat]).extend([
+        top1.lng,
+        top1.lat,
+      ]);
+      state.map.fitBounds(bounds, {
+        padding: { top: 90, bottom: 90, left: 90, right: 90 },
+        maxZoom: 15.6,
+        duration: 900,
+      });
+      selectCarpark(top1.id, { flyTo: false, scrollRow: true });
+    } else {
+      state.map.flyTo({
+        center: [lng, lat],
+        zoom: 15.2,
+        duration: 900,
+        essential: true,
+      });
+    }
+  }
+}
+
+function requestUserLocation({ switchToDistanceSort = true } = {}) {
+  if (!("geolocation" in navigator)) {
+    showGeoToast("您的瀏覽器不支援地理定位功能。", 4500);
+    return;
+  }
+
+  setLocateButtonsState({ locating: true, active: Boolean(state.userLocation) });
+  showGeoToast("正在取得您的目前位置…", 0);
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      setLocateButtonsState({ locating: false, active: true });
+
+      if (switchToDistanceSort) {
+        state.sortBy = "distance_asc";
+        const sortSelect = document.getElementById("sortSelect");
+        if (sortSelect) sortSelect.value = "distance_asc";
+      }
+
+      updateUserLocation(latitude, longitude, accuracy, true);
+      const top1 = state.topRecommended[0];
+      const recMsg = top1
+        ? `首選推薦：${top1.name}（距離 ${formatDistance(top1.distanceMeters)}）`
+        : "列表已按距離排序";
+      showGeoToast(`已定位您的位置！${recMsg}`, 5000);
+
+      // Start live watch if not already watching
+      if (state.geoWatchId === null) {
+        state.geoWatchId = navigator.geolocation.watchPosition(
+          (watchPos) => {
+            updateUserLocation(
+              watchPos.coords.latitude,
+              watchPos.coords.longitude,
+              watchPos.coords.accuracy,
+              false
+            );
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
+        );
+      }
+    },
+    (err) => {
+      setLocateButtonsState({ locating: false, active: Boolean(state.userLocation) });
+      let msg = "無法取得您的位置，請確認已開啟定位權限。";
+      if (err.code === err.PERMISSION_DENIED) {
+        msg = "定位權限已被拒絕，請於瀏覽器設定允許存取位置資訊。";
+      } else if (err.code === err.POSITION_UNAVAILABLE) {
+        msg = "目前無法偵測您的位置資訊，請稍後再試。";
+      } else if (err.code === err.TIMEOUT) {
+        msg = "定位逾時，請確認訊號良好後再試。";
+      }
+      showGeoToast(msg, 5000);
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 12000,
+      maximumAge: 10000,
+    }
+  );
+}
+
 /* ==================== View Mode & UI Events ==================== */
 function setViewMode(mode) {
   state.viewMode = mode;
@@ -664,7 +1321,10 @@ function setViewMode(mode) {
   });
 
   if (state.map && mode !== "list") {
-    setTimeout(() => state.map.resize(), 60);
+    setTimeout(() => {
+      state.map.resize();
+      syncMapMarkers();
+    }, 60);
   }
 }
 
@@ -706,7 +1366,56 @@ function bindEvents() {
   // Sort control
   document.getElementById("sortSelect").addEventListener("change", (e) => {
     state.sortBy = e.target.value;
+    if (state.sortBy === "distance_asc" && !state.userLocation) {
+      requestUserLocation({ switchToDistanceSort: true });
+      return;
+    }
     applyFiltersAndRender(false);
+  });
+
+  // User geolocation buttons (toolbar + map overlay)
+  document.getElementById("toolbarLocateBtn").addEventListener("click", () => {
+    requestUserLocation({ switchToDistanceSort: true });
+  });
+
+  document.getElementById("mapLocateBtn").addEventListener("click", () => {
+    requestUserLocation({ switchToDistanceSort: true });
+  });
+
+  // Nearest Recommended Car Parks controls
+  document.querySelectorAll(".rec-mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".rec-mode-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.recMode = btn.dataset.recMode;
+      if (state.recMode === "car" && state.availFilter === "moto_avail") {
+        // Keep recommendation strip synchronized smoothly
+      }
+      applyFiltersAndRender(false);
+      if (state.topRecommended[0]) {
+        selectCarpark(state.topRecommended[0].id, { flyTo: true, scrollRow: true });
+      }
+    });
+  });
+
+  document.getElementById("recCollapseBtn").addEventListener("click", (e) => {
+    state.recCollapsed = !state.recCollapsed;
+    const grid = document.getElementById("recCardsGrid");
+    if (grid) grid.hidden = state.recCollapsed;
+    e.currentTarget.textContent = state.recCollapsed ? "展開" : "收起";
+    if (state.map) setTimeout(() => state.map.resize(), 60);
+  });
+
+  document.getElementById("recCardsGrid").addEventListener("click", (e) => {
+    if (e.target.closest(".rec-nav-link")) return;
+    const card = e.target.closest(".rec-card[data-rec-id]");
+    if (card && card.dataset.recId) {
+      selectCarpark(card.dataset.recId, {
+        flyTo: true,
+        scrollRow: true,
+        switchFromList: true,
+      });
+    }
   });
 
   // Table row & locate button clicks
