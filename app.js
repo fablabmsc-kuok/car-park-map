@@ -753,6 +753,19 @@ function initMap() {
   state.map = map;
 }
 
+function buildPopupOffsets(ox = 0, oy = 0) {
+  return {
+    bottom: [ox, oy - 34],
+    "bottom-left": [ox, oy - 34],
+    "bottom-right": [ox, oy - 34],
+    top: [ox, oy + 6],
+    "top-left": [ox, oy + 6],
+    "top-right": [ox, oy + 6],
+    left: [ox + 60, oy - 16],
+    right: [ox - 60, oy - 16],
+  };
+}
+
 function buildPopupHtml(cp) {
   const zoneClass = getZoneClass(cp.zone);
   const extraLines = [];
@@ -863,14 +876,14 @@ function buildPopupHtml(cp) {
 
       <div class="popup-spaces-grid">
         <div class="popup-space-box ${cp.car.status}">
-          <span class="popup-space-label">${CAR_ICON_SVG} 私家車空位</span>
+          <span class="popup-space-label">${CAR_ICON_SVG} ${state.isMobile ? "私家車" : "私家車空位"}</span>
           <span class="popup-space-val">${escapeHtml(cp.car.display)}</span>
-          <span style="font-size:0.7rem;font-weight:600;">${escapeHtml(cp.car.statusText)}</span>
+          <span class="popup-space-status" style="font-size:0.7rem;font-weight:600;">${escapeHtml(cp.car.statusText)}</span>
         </div>
         <div class="popup-space-box ${cp.moto.status}">
-          <span class="popup-space-label">${MOTO_ICON_SVG} 電單車空位</span>
+          <span class="popup-space-label">${MOTO_ICON_SVG} ${state.isMobile ? "電單車" : "電單車空位"}</span>
           <span class="popup-space-val">${escapeHtml(cp.moto.display)}</span>
-          <span style="font-size:0.7rem;font-weight:600;">${escapeHtml(cp.moto.statusText)}</span>
+          <span class="popup-space-status" style="font-size:0.7rem;font-weight:600;">${escapeHtml(cp.moto.statusText)}</span>
         </div>
       </div>
 
@@ -892,15 +905,18 @@ function buildPopupHtml(cp) {
           canCalcAny
             ? `<button type="button" class="popup-calc-btn" data-open-calc-id="${escapeHtml(
                 cp.id
-              )}">🧮 計算停車費（輸入入／離場時間試算）</button>`
+              )}">🧮 ${state.isMobile ? "計算停車費" : "計算停車費（輸入入／離場時間試算）"}</button>`
             : ""
         }
       </div>
 
-      <div class="popup-details">
-        ${extraLines.join("")}
-        <div class="popup-time">最後更新：${escapeHtml(cp.time || "實時同步")}</div>
-      </div>
+      <details class="popup-more-details" ${state.isMobile ? "" : "open"}>
+        <summary class="popup-more-summary">地址、出入口及電話</summary>
+        <div class="popup-details">
+          ${extraLines.join("")}
+          <div class="popup-time">最後更新：${escapeHtml(cp.time || "實時同步")}</div>
+        </div>
+      </details>
     </div>
   `;
 }
@@ -1416,8 +1432,16 @@ function syncMapMarkers() {
     const selectedCp = state.carparks.find((c) => c.id === state.selectedId);
     if (selectedCp && visibleIds.has(selectedCp.id)) {
       const [ox, oy] = offsets.get(selectedCp.id) || [0, 0];
-      state.activePopup.setOffset([ox, oy - 36]);
+      state.activePopup.setOffset(buildPopupOffsets(ox, oy));
+      // Preserve mobile <details> open state across live 15s refresh
+      const wasDetailsOpen = Boolean(
+        state.activePopup.getElement()?.querySelector(".popup-more-details")?.open
+      );
       state.activePopup.setHTML(buildPopupHtml(selectedCp));
+      if (wasDetailsOpen) {
+        const det = state.activePopup.getElement()?.querySelector(".popup-more-details");
+        if (det) det.open = true;
+      }
     }
   }
 }
@@ -1455,6 +1479,8 @@ function selectCarpark(
   // Only manipulate map camera/popup when map panel is actually visible
   const mapIsVisible = state.viewMode !== "list";
   if (state.map && cp.lat && cp.lng && mapIsVisible) {
+    const mapPanel = document.getElementById("mapPanel");
+
     if (state.activePopup) {
       state.activePopup.remove();
     }
@@ -1463,7 +1489,17 @@ function selectCarpark(
       state.map.flyTo({
         center: [cp.lng, cp.lat],
         zoom: Math.max(state.map.getZoom(), 15.2),
+        offset: state.isMobile && openPopup ? [0, 75] : [0, 0],
         duration: 850,
+        essential: true,
+      });
+    } else if (state.isMobile && openPopup) {
+      // Gently nudge mobile camera so marker sits in lower half and popup has full room above it
+      const [ox, oy] = state.markerOffsetsById.get(cp.id) || [0, 0];
+      state.map.easeTo({
+        center: [cp.lng, cp.lat],
+        offset: [-ox, 80 - oy],
+        duration: 300,
         essential: true,
       });
     }
@@ -1472,19 +1508,23 @@ function selectCarpark(
       const [ox, oy] = state.markerOffsetsById.get(cp.id) || [0, 0];
       // CRITICAL: focusAfterOpen: false prevents browser from auto-scrolling page down to the map popup
       const popup = new maplibregl.Popup({
-        offset: [ox, oy - 36],
+        anchor: state.isMobile ? "bottom" : undefined,
+        offset: buildPopupOffsets(ox, oy),
         closeButton: true,
         closeOnClick: false,
         focusAfterOpen: false,
-        maxWidth: "330px",
+        maxWidth: state.isMobile ? "296px" : "330px",
       })
         .setLngLat([cp.lng, cp.lat])
         .setHTML(buildPopupHtml(cp))
         .addTo(state.map);
 
+      if (mapPanel) mapPanel.classList.add("has-open-popup");
+
       popup.on("close", () => {
         if (state.activePopup === popup) {
           state.activePopup = null;
+          if (mapPanel) mapPanel.classList.remove("has-open-popup");
         }
       });
 
