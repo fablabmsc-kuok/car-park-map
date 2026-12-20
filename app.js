@@ -144,6 +144,106 @@ function formatDistance(meters) {
   return `${(meters / 1000).toFixed(2)} km`;
 }
 
+/* ==================== Coordinate Conversion (WGS-84 -> GCJ-02 for Amap / 高德地圖) ==================== */
+function transformGcjLat(x, y) {
+  let ret =
+    -100.0 +
+    2.0 * x +
+    3.0 * y +
+    0.2 * y * y +
+    0.1 * x * y +
+    0.2 * Math.sqrt(Math.abs(x));
+  ret += ((20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(y * Math.PI) + 40.0 * Math.sin((y / 3.0) * Math.PI)) * 2.0) / 3.0;
+  ret +=
+    ((160.0 * Math.sin((y / 12.0) * Math.PI) + 320 * Math.sin((y * Math.PI) / 30.0)) * 2.0) / 3.0;
+  return ret;
+}
+
+function transformGcjLng(x, y) {
+  let ret =
+    300.0 +
+    x +
+    2.0 * y +
+    0.1 * x * x +
+    0.1 * x * y +
+    0.1 * Math.sqrt(Math.abs(x));
+  ret += ((20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(x * Math.PI) + 40.0 * Math.sin((x / 3.0) * Math.PI)) * 2.0) / 3.0;
+  ret +=
+    ((150.0 * Math.sin((x / 12.0) * Math.PI) + 300.0 * Math.sin((x / 30.0) * Math.PI)) * 2.0) / 3.0;
+  return ret;
+}
+
+function wgs84ToGcj02(wgsLat, wgsLng) {
+  const a = 6378245.0;
+  const ee = 0.00669342162296594323;
+  let dLat = transformGcjLat(wgsLng - 105.0, wgsLat - 35.0);
+  let dLng = transformGcjLng(wgsLng - 105.0, wgsLat - 35.0);
+  const radLat = (wgsLat / 180.0) * Math.PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - ee * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180.0) / (((a * (1 - ee)) / (magic * sqrtMagic)) * Math.PI);
+  dLng = (dLng * 180.0) / ((a / sqrtMagic) * Math.cos(radLat) * Math.PI);
+  return {
+    lat: Number((wgsLat + dLat).toFixed(6)),
+    lng: Number((wgsLng + dLng).toFixed(6)),
+  };
+}
+
+function buildGoogleMapsNavUrl(cp) {
+  if (!cp || !cp.lat || !cp.lng) return "#";
+  return `https://www.google.com/maps/dir/?api=1&destination=${cp.lat},${cp.lng}&travelmode=driving`;
+}
+
+function buildAmapNavUrl(cp) {
+  if (!cp || !cp.lat || !cp.lng) return "#";
+  const dest = wgs84ToGcj02(cp.lat, cp.lng);
+  const destName = encodeURIComponent(cp.name || "停車場");
+
+  // Mobile: use uri.amap.com/navigation with callnative=1 so Amap App launches directly if installed
+  if (state.isMobile) {
+    let fromParam = "";
+    if (state.userLocation) {
+      const orig = wgs84ToGcj02(state.userLocation.lat, state.userLocation.lng);
+      fromParam = `from=${orig.lng},${orig.lat},${encodeURIComponent("我的位置")}&`;
+    }
+    return `https://uri.amap.com/navigation?${fromParam}to=${dest.lng},${dest.lat},${destName}&mode=car&policy=1&src=fablab_msc_carpark&coordinate=gaode&callnative=1`;
+  }
+
+  // Desktop PC: use www.amap.com/dir (works cleanly whether or not user origin is enabled)
+  if (state.userLocation) {
+    const orig = wgs84ToGcj02(state.userLocation.lat, state.userLocation.lng);
+    return `https://www.amap.com/dir?from[lnglat]=${orig.lng},${orig.lat}&from[name]=${encodeURIComponent(
+      "我的位置"
+    )}&to[lnglat]=${dest.lng},${dest.lat}&to[name]=${destName}&type=car&policy=1`;
+  }
+  return `https://www.amap.com/dir?to[lnglat]=${dest.lng},${dest.lat}&to[name]=${destName}&type=car&policy=1`;
+}
+
+function openNavChoiceModal(carparkId) {
+  const cp = state.carparks.find((c) => c.id === carparkId);
+  if (!cp || !cp.lat || !cp.lng) return;
+
+  const modal = document.getElementById("navChoiceModal");
+  const titleEl = document.getElementById("navModalTitle");
+  const googleLink = document.getElementById("navGoogleLink");
+  const amapLink = document.getElementById("navAmapLink");
+  if (!modal || !googleLink || !amapLink) return;
+
+  if (titleEl) titleEl.textContent = `導航前往：${cp.name}`;
+  googleLink.href = buildGoogleMapsNavUrl(cp);
+  amapLink.href = buildAmapNavUrl(cp);
+
+  modal.hidden = false;
+}
+
+function closeNavChoiceModal() {
+  const modal = document.getElementById("navChoiceModal");
+  if (modal) modal.hidden = true;
+}
+
 function showGeoToast(message, durationMs = 4000) {
   const toast = document.getElementById("geoToast");
   if (!toast) return;
@@ -435,7 +535,6 @@ function renderRecommendationStrip() {
     .map((cp, idx) => {
       const rank = idx + 1;
       const rankLabel = rank === 1 ? "★ 首選最近推薦" : `推薦 #${rank}`;
-      const navUrl = `https://www.google.com/maps/dir/?api=1&destination=${cp.lat},${cp.lng}&travelmode=driving`;
 
       return `
         <div class="rec-card ${rank === 1 ? "is-top1" : ""}" data-rec-id="${escapeHtml(cp.id)}">
@@ -449,15 +548,14 @@ function renderRecommendationStrip() {
               <span class="rec-mini-slot ${cp.car.status}">🚗 ${escapeHtml(cp.car.display)}</span>
               <span class="rec-mini-slot ${cp.moto.status}">🛵 ${escapeHtml(cp.moto.display)}</span>
             </div>
-            <a
-              href="${navUrl}"
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
               class="rec-nav-link"
-              title="開啟 Google 地圖路線導航"
+              data-open-nav-id="${escapeHtml(cp.id)}"
+              title="選擇 Google Maps 或高德地圖路線導航"
             >
               導航 ↗
-            </a>
+            </button>
           </div>
         </div>
       `;
@@ -840,6 +938,8 @@ function renderMobileParkBar(cp) {
   const motoRule = parseTariffRule(cp, "moto");
   const calcBtn = document.getElementById("mpbOpenCalcBtn");
   calcBtn.disabled = !(carRule.supported || motoRule.supported);
+  const navBtn = document.getElementById("mpbOpenNavBtn");
+  if (navBtn) navBtn.disabled = !(cp.lat && cp.lng);
 
   bar.hidden = false;
   if (mapPanel) mapPanel.classList.add("has-open-popup");
@@ -917,10 +1017,7 @@ function openParkDetailModal(carparkId) {
   }
 
   const canCalcAny = carRule.supported || motoRule.supported;
-  const navUrl =
-    cp.lat && cp.lng
-      ? `https://www.google.com/maps/dir/?api=1&destination=${cp.lat},${cp.lng}&travelmode=driving`
-      : "";
+  const hasCoords = Boolean(cp.lat && cp.lng);
 
   document.getElementById("detailModalContent").innerHTML = `
     <div class="popup-fees-section" style="border-top:none;padding-top:0;">
@@ -954,8 +1051,8 @@ function openParkDetailModal(carparkId) {
         🧮 收費計算器
       </button>
       ${
-        navUrl
-          ? `<a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="detail-nav-btn">🗺️ 路線導航 ↗</a>`
+        hasCoords
+          ? `<button type="button" class="detail-nav-btn" id="detailToNavBtn">🗺️ 路線導航</button>`
           : ""
       }
     </div>
@@ -966,6 +1063,12 @@ function openParkDetailModal(carparkId) {
     toCalcBtn.addEventListener("click", () => {
       closeParkDetailModal();
       openFeeCalculator(cp.id);
+    });
+  }
+  const toNavBtn = document.getElementById("detailToNavBtn");
+  if (toNavBtn) {
+    toNavBtn.addEventListener("click", () => {
+      openNavChoiceModal(cp.id);
     });
   }
 
@@ -1046,23 +1149,13 @@ function buildPopupHtml(cp) {
   const recBadgeHtml = recRank
     ? `<span class="rec-tag">★ ${recRank === 1 ? "首選推薦" : `推薦 #${recRank}`}</span>`
     : "";
-  const navUrl =
-    cp.lat && cp.lng
-      ? `https://www.google.com/maps/dir/?api=1&destination=${cp.lat},${cp.lng}&travelmode=driving`
-      : "";
+  const hasCoords = Boolean(cp.lat && cp.lng);
 
   const distanceHtml =
     cp.distanceMeters !== null
-      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
-           <div class="popup-distance-row" style="margin-bottom:0;">📍 距離您的位置：約 ${escapeHtml(
-             formatDistance(cp.distanceMeters)
-           )}</div>
-           ${
-             navUrl
-               ? `<a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="rec-nav-link">路線導航 ↗</a>`
-               : ""
-           }
-         </div>`
+      ? `<div class="popup-distance-row">📍 距離您的位置：約 ${escapeHtml(
+          formatDistance(cp.distanceMeters)
+        )}</div>`
       : "";
 
   // Find co-located or ultra-close car parks within 45m so users can also switch in 1 tap inside the popup
@@ -1151,10 +1244,23 @@ function buildPopupHtml(cp) {
           </div>
         </div>
         ${
-          canCalcAny
-            ? `<button type="button" class="popup-calc-btn" data-open-calc-id="${escapeHtml(
-                cp.id
-              )}">🧮 ${state.isMobile ? "計算停車費" : "計算停車費（輸入入／離場時間試算）"}</button>`
+          canCalcAny || hasCoords
+            ? `<div class="popup-actions-row">
+                 ${
+                   canCalcAny
+                     ? `<button type="button" class="popup-calc-btn" data-open-calc-id="${escapeHtml(
+                         cp.id
+                       )}">🧮 計算停車費</button>`
+                     : `<div></div>`
+                 }
+                 ${
+                   hasCoords
+                     ? `<button type="button" class="popup-nav-btn" data-open-nav-id="${escapeHtml(
+                         cp.id
+                       )}">🗺️ 路線導航</button>`
+                     : ""
+                 }
+               </div>`
             : ""
         }
       </div>
@@ -2819,7 +2925,12 @@ function bindEvents() {
   });
 
   document.getElementById("recCardsGrid").addEventListener("click", (e) => {
-    if (e.target.closest(".rec-nav-link")) return;
+    const navBtn = e.target.closest("[data-open-nav-id]");
+    if (navBtn && navBtn.dataset.openNavId) {
+      e.stopPropagation();
+      openNavChoiceModal(navBtn.dataset.openNavId);
+      return;
+    }
     const card = e.target.closest(".rec-card[data-rec-id]");
     if (card && card.dataset.recId) {
       selectCarpark(card.dataset.recId, {
@@ -2874,8 +2985,15 @@ function bindEvents() {
     }
   });
 
-  // Delegated click for co-located car park sibling tabs & Fee Calculator trigger inside MapLibre popup
+  // Delegated click for co-located car park sibling tabs, Fee Calculator & Navigation trigger inside MapLibre popup
   document.getElementById("map").addEventListener("click", (e) => {
+    const navBtn = e.target.closest("[data-open-nav-id]");
+    if (navBtn && navBtn.dataset.openNavId) {
+      e.stopPropagation();
+      openNavChoiceModal(navBtn.dataset.openNavId);
+      return;
+    }
+
     const calcBtn = e.target.closest("[data-open-calc-id]");
     if (calcBtn && calcBtn.dataset.openCalcId) {
       e.stopPropagation();
@@ -2892,6 +3010,18 @@ function bindEvents() {
         openPopup: true,
       });
     }
+  });
+
+  // Navigation App Chooser Modal events
+  const navModal = document.getElementById("navChoiceModal");
+  document.getElementById("navCloseBtn").addEventListener("click", closeNavChoiceModal);
+  navModal.addEventListener("click", (e) => {
+    if (e.target === navModal) closeNavChoiceModal();
+  });
+  ["navGoogleLink", "navAmapLink"].forEach((linkId) => {
+    document.getElementById(linkId).addEventListener("click", () => {
+      setTimeout(closeNavChoiceModal, 150);
+    });
   });
 
   // Parking Fee Calculator Modal events
@@ -2918,6 +3048,9 @@ function bindEvents() {
   document.getElementById("mpbOpenDetailBtn").addEventListener("click", () => {
     if (state.selectedId) openParkDetailModal(state.selectedId);
   });
+  document.getElementById("mpbOpenNavBtn").addEventListener("click", () => {
+    if (state.selectedId) openNavChoiceModal(state.selectedId);
+  });
   document.getElementById("mpbSiblings").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-mpb-select-id]");
     if (btn && btn.dataset.mpbSelectId) {
@@ -2933,6 +3066,7 @@ function bindEvents() {
     if (e.key === "Escape") {
       if (!feeModal.hidden) closeFeeCalculator();
       if (!detailModal.hidden) closeParkDetailModal();
+      if (!navModal.hidden) closeNavChoiceModal();
     }
   });
 

@@ -685,14 +685,16 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  font-family: inherit;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--brand-primary);
   text-decoration: none;
-  padding: 2px 7px;
+  padding: 3px 8px;
   border-radius: 6px;
   border: 1px solid #bae6fd;
   background: #f0f9ff;
+  cursor: pointer;
 }
 
 .rec-nav-link:hover {
@@ -1955,24 +1957,53 @@ body {
   border: 1px solid #a7f3d0;
 }
 
-.popup-calc-btn {
+.popup-actions-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
   margin-top: 8px;
+}
+
+.popup-calc-btn {
   width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: 5px;
+  padding: 8px 10px;
   border-radius: 9px;
   border: none;
   background: linear-gradient(135deg, var(--brand-primary), var(--brand-teal));
   color: #ffffff;
   font-family: inherit;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 3px 10px rgba(2, 132, 199, 0.25);
   transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.popup-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1.5px solid var(--brand-primary);
+  background: #f0f9ff;
+  color: var(--brand-primary-dark);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.popup-nav-btn:hover {
+  background: var(--brand-primary);
+  color: #ffffff;
 }
 
 .popup-calc-btn:hover {
@@ -2130,18 +2161,24 @@ body {
   gap: 8px;
 }
 
+.mpb-actions.mpb-actions-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .mpb-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 9px 10px;
+  gap: 4px;
+  padding: 9px 6px;
   border-radius: 10px;
   font-family: inherit;
-  font-size: 0.83rem;
+  font-size: 0.79rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.14s ease;
+  white-space: nowrap;
 }
 
 .mpb-btn-calc {
@@ -2163,6 +2200,12 @@ body {
   color: var(--brand-primary-dark);
 }
 
+.mpb-btn-nav {
+  border: 1.5px solid #0d9488;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
 .detail-modal-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2177,12 +2220,104 @@ body {
   gap: 5px;
   padding: 9px 10px;
   border-radius: 10px;
-  border: 1.5px solid var(--brand-primary);
-  background: #f0f9ff;
-  color: var(--brand-primary-dark);
+  border: 1.5px solid #0d9488;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-family: inherit;
   font-size: 0.82rem;
   font-weight: 700;
   text-decoration: none;
+  cursor: pointer;
+}
+
+/* ==================== Navigation App Chooser Modal ==================== */
+.nav-choice-dialog {
+  max-width: 400px;
+}
+
+.nav-choice-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.nav-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nav-option-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: #ffffff;
+  text-decoration: none;
+  color: var(--text-primary);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.nav-option-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.nav-opt-google:hover {
+  border-color: #2563eb;
+  background: #f8fbff;
+}
+
+.nav-opt-amap:hover {
+  border-color: #0284c7;
+  background: #f0f9ff;
+}
+
+.nav-opt-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.nav-opt-google .nav-opt-icon {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+}
+
+.nav-opt-amap .nav-opt-icon {
+  background: linear-gradient(135deg, #0284c7, #0d9488);
+}
+
+.nav-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-opt-text strong {
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.nav-opt-text small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.nav-opt-arrow {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-muted);
 }
 
 /* ==================== Parking Fee Calculator Modal ==================== */

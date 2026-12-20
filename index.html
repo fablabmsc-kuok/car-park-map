@@ -347,13 +347,16 @@
           <!-- Persistent Live Parking Vacancy Counts -->
           <div class="persistent-vacancy-bar" id="mpbVacancyBar"></div>
 
-          <!-- Two Clear User Choices: Fee Calculator vs Car Park Details -->
-          <div class="mpb-actions">
+          <!-- User Choices: Fee Calculator, Car Park Details, Navigation -->
+          <div class="mpb-actions mpb-actions-3">
             <button type="button" class="mpb-btn mpb-btn-calc" id="mpbOpenCalcBtn">
-              🧮 收費計算器
+              🧮 收費計算
             </button>
             <button type="button" class="mpb-btn mpb-btn-detail" id="mpbOpenDetailBtn">
-              📋 停車場詳情
+              📋 車場詳情
+            </button>
+            <button type="button" class="mpb-btn mpb-btn-nav" id="mpbOpenNavBtn">
+              🗺️ 路線導航
             </button>
           </div>
         </aside>
@@ -362,6 +365,55 @@
 
     <!-- Geolocation Status Toast (visible across all view modes) -->
     <div class="geo-toast" id="geoToast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Navigation App Chooser Modal (Google Maps vs Amap / 高德地圖) -->
+    <div class="calc-modal-backdrop" id="navChoiceModal" role="dialog" aria-modal="true" aria-labelledby="navModalTitle" hidden>
+      <div class="calc-modal-dialog nav-choice-dialog">
+        <div class="calc-modal-header">
+          <div class="calc-title-wrap">
+            <span class="calc-badge-label">路線導航選擇</span>
+            <h3 id="navModalTitle">導航前往停車場</h3>
+          </div>
+          <button type="button" class="calc-close-btn" id="navCloseBtn" aria-label="關閉導航選單">✕</button>
+        </div>
+
+        <div class="calc-modal-body">
+          <p class="nav-choice-hint">請選擇您偏好的地圖服務開啟駕車路線導航：</p>
+
+          <div class="nav-options-list">
+            <a
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="nav-option-card nav-opt-google"
+              id="navGoogleLink"
+            >
+              <span class="nav-opt-icon" aria-hidden="true">G</span>
+              <span class="nav-opt-text">
+                <strong>Google Maps（Google 地圖）</strong>
+                <small>使用 WGS-84 座標開啟 Google 路線規劃</small>
+              </span>
+              <span class="nav-opt-arrow" aria-hidden="true">↗</span>
+            </a>
+
+            <a
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="nav-option-card nav-opt-amap"
+              id="navAmapLink"
+            >
+              <span class="nav-opt-icon" aria-hidden="true">高</span>
+              <span class="nav-opt-text">
+                <strong>高德地圖（Amap）</strong>
+                <small>自動轉換 GCJ-02 座標並喚起高德導航</small>
+              </span>
+              <span class="nav-opt-arrow" aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Car Park Full Details Modal (with Persistent Vacancy Counts) -->
     <div class="calc-modal-backdrop" id="parkDetailModal" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle" hidden>
