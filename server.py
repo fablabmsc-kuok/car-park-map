@@ -44,8 +44,12 @@ class CarParkHandler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
 
+class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 if __name__ == "__main__":
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("127.0.0.1", PORT), CarParkHandler) as httpd:
+    with ThreadedTCPServer(("0.0.0.0", PORT), CarParkHandler) as httpd:
         print(f"Serving Macao Car Park Map at http://localhost:{PORT}")
         httpd.serve_forever()

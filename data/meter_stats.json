@@ -1,0 +1,116 @@
+{
+  "datasetId": "e362d709-ae92-4176-ae8c-7dbc92776f38",
+  "title": "公共道路咪錶車位",
+  "department": "交通事務局 (DSAT)",
+  "format": "XLSX (每季更新統計表)",
+  "hasLocationCoordinates": false,
+  "hasRealtimeVacancy": false,
+  "period": "2025年12月",
+  "records": [
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "澳門1小時咪錶位",
+      "amount": 126
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "澳門2小時咪錶位",
+      "amount": 4718
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "澳門4小時咪錶位",
+      "amount": 492
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "澳門5小時咪錶位",
+      "amount": 0
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "路氹1小時咪錶位",
+      "amount": 45
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "路氹2小時咪錶位",
+      "amount": 696
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "路氹4小時咪錶位",
+      "amount": 1230
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "路氹5小時咪錶位",
+      "amount": 0
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "輕型汽車充電位",
+      "amount": 26
+    },
+    {
+      "item": "輕型汽車咪錶位總數",
+      "subitem": "輕型汽車咪錶位總數",
+      "amount": 7333
+    },
+    {
+      "item": "重型汽車咪錶位總數",
+      "subitem": "澳門區5小時咪錶位",
+      "amount": 37
+    },
+    {
+      "item": "重型汽車咪錶位總數",
+      "subitem": "路氹區 5小時咪錶位",
+      "amount": 0
+    },
+    {
+      "item": "重型汽車咪錶位總數",
+      "subitem": "重型汽車咪錶位總數",
+      "amount": 37
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "澳門2小時咪錶位",
+      "amount": 1585
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "澳門4小時咪錶位",
+      "amount": 1269
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "澳門5小時咪錶位",
+      "amount": 0
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "路氹2小時咪錶位",
+      "amount": 33
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "路氹4小時咪錶位",
+      "amount": 0
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "路氹5小時咪錶位",
+      "amount": 0
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "電單車充電位",
+      "amount": 0
+    },
+    {
+      "item": "電單車咪錶位總數",
+      "subitem": "電單車咪錶位總數",
+      "amount": 2887
+    }
+  ]
+}

@@ -44,6 +44,7 @@ const state = {
   isLive: false,
   map: null,
   markersById: new Map(),
+  markerOffsetsById: new Map(), // id -> [ox, oy]
   clusterMarkers: [],
   activePopup: null,
   userLocation: null, // { lat, lng, accuracy }
@@ -58,6 +59,8 @@ const state = {
   deviceType: "desktop", // "desktop" | "mobile"
   autoSwitchedFromSplit: false,
   pendingMapUserFrame: false,
+  calcCarparkId: null,
+  calcVehicle: "car", // "car" | "moto"
 };
 
 /* ==================== Device Detection ==================== */
@@ -226,6 +229,7 @@ function parseDetailXml(xmlString) {
       subdistrictC: (node.getAttribute("subdistrict_C") || "").trim(),
       carPriceC: (node.getAttribute("Lcar_price_C") || "").trim(),
       motoPriceC: (node.getAttribute("moto_price_C") || "").trim(),
+      remarkPriceC: (node.getAttribute("remark_price_C") || "").trim(),
     };
   });
   return details;
@@ -293,6 +297,7 @@ function mergeDatasets(realtimeItems) {
       contact: detail.contact || "",
       carPrice: detail.carPriceC || "",
       motoPrice: detail.motoPriceC || "",
+      remarkPrice: detail.remarkPriceC || "",
       carPriceLines: formatPriceLines(detail.carPriceC),
       motoPriceLines: formatPriceLines(detail.motoPriceC),
       lat: hasValidCoords ? detail.lat : null,
@@ -742,6 +747,7 @@ function initMap() {
 
   map.on("style.load", () => {
     updateRecommendationLine();
+    syncMapMarkers();
   });
 
   state.map = map;
@@ -797,6 +803,50 @@ function buildPopupHtml(cp) {
          </div>`
       : "";
 
+  // Find co-located or ultra-close car parks within 45m so users can also switch in 1 tap inside the popup
+  const siblings =
+    cp.lat && cp.lng
+      ? state.carparks.filter(
+          (other) =>
+            other.lat &&
+            other.lng &&
+            haversineMeters(cp.lat, cp.lng, other.lat, other.lng) <= 45
+        )
+      : [];
+
+  const siblingsHtml =
+    siblings.length > 1
+      ? `<div class="popup-siblings-bar">
+           <span class="popup-siblings-label">同址／相鄰車場切換（共 ${siblings.length} 個）：</span>
+           <div class="popup-siblings-pills">
+             ${siblings
+               .map(
+                 (s) =>
+                   `<button type="button" class="popup-sibling-btn ${
+                     s.id === cp.id ? "active" : ""
+                   }" data-popup-select-id="${escapeHtml(s.id)}">${escapeHtml(s.name)}</button>`
+               )
+               .join("")}
+           </div>
+         </div>`
+      : "";
+
+  const carRule = parseTariffRule(cp, "car");
+  const motoRule = parseTariffRule(cp, "moto");
+
+  const buildCapBadges = (rule) => {
+    if (!rule || !rule.supported) return "";
+    const pills = [];
+    if (rule.cap24h !== null) pills.push(`24h上限 $${formatMop(rule.cap24h)}`);
+    if (rule.dayCap !== null) pills.push(`日間封頂 $${formatMop(rule.dayCap)}`);
+    if (rule.nightCap !== null) pills.push(`夜間封頂 $${formatMop(rule.nightCap)}`);
+    return pills
+      .map((p) => `<span class="popup-cap-pill">🏷️ ${escapeHtml(p)}</span>`)
+      .join(" ");
+  };
+
+  const canCalcAny = carRule.supported || motoRule.supported;
+
   return `
     <div class="popup-card">
       <div class="popup-header">
@@ -808,6 +858,7 @@ function buildPopupHtml(cp) {
         ${cp.pName ? `<p class="popup-subtitle">${escapeHtml(cp.pName)}</p>` : ""}
       </div>
 
+      ${siblingsHtml}
       ${distanceHtml}
 
       <div class="popup-spaces-grid">
@@ -829,12 +880,21 @@ function buildPopupHtml(cp) {
           <div class="popup-fee-box">
             <div class="popup-fee-title">${CAR_ICON_SVG} 私家車收費</div>
             ${carFeeLinesHtml}
+            ${buildCapBadges(carRule)}
           </div>
           <div class="popup-fee-box">
             <div class="popup-fee-title">${MOTO_ICON_SVG} 電單車收費</div>
             ${motoFeeLinesHtml}
+            ${buildCapBadges(motoRule)}
           </div>
         </div>
+        ${
+          canCalcAny
+            ? `<button type="button" class="popup-calc-btn" data-open-calc-id="${escapeHtml(
+                cp.id
+              )}">🧮 計算停車費（輸入入／離場時間試算）</button>`
+            : ""
+        }
       </div>
 
       <div class="popup-details">
@@ -1028,18 +1088,220 @@ function buildAreaClusters(carparks, zoom) {
   });
 }
 
+function updateSpiderLines(spiderFeatures = [], anchorPointFeatures = []) {
+  const map = state.map;
+  if (!map || !map.isStyleLoaded()) return;
+
+  const lineSourceId = "spider-lines-source";
+  const lineLayerId = "spider-lines-layer";
+  const dotSourceId = "spider-dots-source";
+  const dotLayerId = "spider-dots-layer";
+
+  const lineGeojson = { type: "FeatureCollection", features: spiderFeatures };
+  const dotGeojson = { type: "FeatureCollection", features: anchorPointFeatures };
+
+  const existingLineSrc = map.getSource(lineSourceId);
+  if (existingLineSrc) {
+    existingLineSrc.setData(lineGeojson);
+  } else {
+    map.addSource(lineSourceId, { type: "geojson", data: lineGeojson });
+    map.addLayer({
+      id: lineLayerId,
+      type: "line",
+      source: lineSourceId,
+      paint: {
+        "line-color": "#475569",
+        "line-width": 1.8,
+        "line-dasharray": [2, 2],
+        "line-opacity": 0.8,
+      },
+    });
+  }
+
+  const existingDotSrc = map.getSource(dotSourceId);
+  if (existingDotSrc) {
+    existingDotSrc.setData(dotGeojson);
+  } else {
+    map.addSource(dotSourceId, { type: "geojson", data: dotGeojson });
+    map.addLayer({
+      id: dotLayerId,
+      type: "circle",
+      source: dotSourceId,
+      paint: {
+        "circle-radius": 3.5,
+        "circle-color": "#0284c7",
+        "circle-stroke-width": 1.5,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+}
+
+function resolveClusterCircleOverlaps(clusterNodes) {
+  // Iterative 2D circle repulsion so adjacent district circles never cover each other
+  const iterations = 14;
+  for (let iter = 0; iter < iterations; iter++) {
+    let moved = false;
+    for (let i = 0; i < clusterNodes.length; i++) {
+      for (let j = i + 1; j < clusterNodes.length; j++) {
+        const a = clusterNodes[i];
+        const b = clusterNodes[j];
+        let dx = b.x + b.ox - (a.x + a.ox);
+        let dy = b.y + b.oy - (a.y + a.oy);
+        let dist = Math.hypot(dx, dy);
+        const minDist = (a.size + b.size) / 2 + 6;
+
+        if (dist < minDist) {
+          moved = true;
+          if (dist < 0.1) {
+            const angle = ((j - i) * Math.PI) / 3;
+            dx = Math.cos(angle);
+            dy = Math.sin(angle);
+            dist = 1;
+          }
+          const push = (minDist - dist) / 2;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          a.ox -= ux * push;
+          a.oy -= uy * push;
+          b.ox += ux * push;
+          b.oy += uy * push;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+function resolveDetailedPillOverlaps(validCarparks) {
+  if (!state.map) return { offsets: new Map(), lines: [], dots: [] };
+
+  const zoom = state.map.getZoom();
+  const labelsVisible = state.alwaysShowLabels || zoom >= 14.8;
+  const boxW = 116;
+  const boxH = labelsVisible ? 56 : 38;
+
+  // Sort deterministically: car parks with car/moto spaces first, then by ID
+  const ordered = [...validCarparks].sort((a, b) => {
+    const aHas = a.car.value !== null || a.moto.value !== null ? 1 : 0;
+    const bHas = b.car.value !== null || b.moto.value !== null ? 1 : 0;
+    if (bHas !== aHas) return bHas - aHas;
+    return a.id.localeCompare(b.id);
+  });
+
+  // Group identical/co-located points (within 2px) to pre-seed clean vertical separation (e.g. Barra Hub)
+  const nodes = ordered.map((cp) => {
+    const pt = state.map.project([cp.lng, cp.lat]);
+    return { cp, x: pt.x, y: pt.y, ox: 0, oy: 0 };
+  });
+
+  for (let i = 0; i < nodes.length; i++) {
+    const sameGroup = [nodes[i]];
+    for (let j = i + 1; j < nodes.length; j++) {
+      if (
+        !nodes[j]._seeded &&
+        Math.hypot(nodes[j].x - nodes[i].x, nodes[j].y - nodes[i].y) < 3
+      ) {
+        sameGroup.push(nodes[j]);
+      }
+    }
+    if (sameGroup.length > 1) {
+      const stepY = boxH + 6;
+      const startY = -((sameGroup.length - 1) * stepY) / 2;
+      sameGroup.forEach((n, idx) => {
+        n._seeded = true;
+        n.oy = startY + idx * stepY;
+      });
+    }
+  }
+
+  // 2D Axis-Aligned Bounding Box (AABB) overlap repulsion pass
+  const iterations = 16;
+  for (let iter = 0; iter < iterations; iter++) {
+    let anyOverlap = false;
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const dx = b.x + b.ox - (a.x + a.ox);
+        const dy = b.y + b.oy - (a.y + a.oy);
+        const overlapX = boxW - Math.abs(dx);
+        const overlapY = boxH - Math.abs(dy);
+
+        if (overlapX > 0 && overlapY > 0) {
+          anyOverlap = true;
+          // Push apart along axis with smaller penetration ratio so pills stack naturally
+          if (overlapY / boxH <= overlapX / boxW) {
+            const signY = dy === 0 ? (i < j ? 1 : -1) : Math.sign(dy);
+            const pushY = overlapY / 2 + 1;
+            a.oy -= signY * pushY;
+            b.oy += signY * pushY;
+          } else {
+            const signX = dx === 0 ? (i < j ? 1 : -1) : Math.sign(dx);
+            const pushX = overlapX / 2 + 1;
+            a.ox -= signX * pushX;
+            b.ox += signX * pushX;
+          }
+        }
+      }
+    }
+    if (!anyOverlap) break;
+  }
+
+  const offsets = new Map();
+  const lines = [];
+  const dots = [];
+
+  nodes.forEach((n) => {
+    const ox = Math.round(n.ox);
+    const oy = Math.round(n.oy);
+    offsets.set(n.cp.id, [ox, oy]);
+
+    if (Math.hypot(ox, oy) >= 10) {
+      const displacedLngLat = state.map.unproject([n.x + ox, n.y + oy]);
+      lines.push({
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [n.cp.lng, n.cp.lat],
+            [displacedLngLat.lng, displacedLngLat.lat],
+          ],
+        },
+      });
+      dots.push({
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [n.cp.lng, n.cp.lat],
+        },
+      });
+    }
+  });
+
+  return { offsets, lines, dots };
+}
+
 function renderClusterMarkers(validCarparks, zoom) {
   hideAllDetailedMarkers();
   clearClusterMarkers();
+  updateSpiderLines([], []);
 
   const clusters = buildAreaClusters(validCarparks, zoom);
 
-  clusters.forEach((cluster) => {
+  const clusterNodes = clusters.map((cluster) => {
+    const pt = state.map.project([cluster.lng, cluster.lat]);
+    const size =
+      cluster.count >= 8 ? 54 : cluster.count >= 4 ? 48 : cluster.count >= 2 ? 43 : 38;
+    return { cluster, x: pt.x, y: pt.y, ox: 0, oy: 0, size };
+  });
+
+  resolveClusterCircleOverlaps(clusterNodes);
+
+  clusterNodes.forEach(({ cluster, ox, oy, size }) => {
     const el = document.createElement("div");
     el.className = "cp-cluster";
 
-    const size =
-      cluster.count >= 8 ? 54 : cluster.count >= 4 ? 48 : cluster.count >= 2 ? 43 : 38;
     const fontSize =
       cluster.count >= 8 ? 13 : cluster.count >= 4 ? 12 : cluster.count >= 2 ? 11.5 : 11;
 
@@ -1102,6 +1364,7 @@ function renderClusterMarkers(validCarparks, zoom) {
 
     const marker = new maplibregl.Marker({ element: el, anchor: "center" })
       .setLngLat([cluster.lng, cluster.lat])
+      .setOffset([Math.round(ox), Math.round(oy)])
       .addTo(state.map);
 
     state.clusterMarkers.push(marker);
@@ -1122,13 +1385,19 @@ function syncMapMarkers() {
     return;
   }
 
-  // Detailed mode: show dual Car + Moto markers
+  // Detailed mode: show dual Car + Moto markers with automatic collision spreading
   clearClusterMarkers();
+  const { offsets, lines, dots } = resolveDetailedPillOverlaps(validCarparks);
+  state.markerOffsetsById = offsets;
+  updateSpiderLines(lines, dots);
+
   const visibleIds = new Set();
 
   validCarparks.forEach((cp) => {
     visibleIds.add(cp.id);
     const rec = createOrUpdateMarker(cp);
+    const [ox, oy] = offsets.get(cp.id) || [0, 0];
+    rec.marker.setOffset([ox, oy]);
     if (!rec.onMap) {
       rec.marker.addTo(state.map);
       rec.onMap = true;
@@ -1142,10 +1411,12 @@ function syncMapMarkers() {
     }
   });
 
-  // Update open popup live if selected car park refreshed
+  // Update open popup live (and its offset if zoom changed) if selected car park refreshed
   if (state.activePopup && state.selectedId) {
     const selectedCp = state.carparks.find((c) => c.id === state.selectedId);
     if (selectedCp && visibleIds.has(selectedCp.id)) {
+      const [ox, oy] = offsets.get(selectedCp.id) || [0, 0];
+      state.activePopup.setOffset([ox, oy - 36]);
       state.activePopup.setHTML(buildPopupHtml(selectedCp));
     }
   }
@@ -1198,9 +1469,10 @@ function selectCarpark(
     }
 
     if (openPopup) {
+      const [ox, oy] = state.markerOffsetsById.get(cp.id) || [0, 0];
       // CRITICAL: focusAfterOpen: false prevents browser from auto-scrolling page down to the map popup
       const popup = new maplibregl.Popup({
-        offset: 36,
+        offset: [ox, oy - 36],
         closeButton: true,
         closeOnClick: false,
         focusAfterOpen: false,
@@ -1410,6 +1682,731 @@ function requestUserLocation({ switchToDistanceSort = true } = {}) {
   );
 }
 
+/* ==================== Macau Parking Fee Calculator Engine ==================== */
+function formatMop(num) {
+  if (num === null || num === undefined || !Number.isFinite(num)) return "--";
+  return Number.isInteger(num) ? String(num) : num.toFixed(1).replace(/\.0$/, "");
+}
+
+function toLocalDatetimeValue(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+function formatDurationHuman(totalMinutes) {
+  const mins = Math.max(0, Math.round(totalMinutes));
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const remMins = mins % 60;
+  const parts = [];
+  if (days > 0) parts.push(`${days} 日`);
+  if (hours > 0 || days > 0) parts.push(`${hours} 小時`);
+  parts.push(`${remMins} 分鐘`);
+  return parts.join(" ");
+}
+
+function extractVehicleScopedCapsFromRemark(remarkRaw, vehicleType) {
+  const caps = { cap24h: null, dayCap: null, nightCap: null };
+  if (!remarkRaw) return caps;
+
+  const normalized = String(remarkRaw).replace(/＄/g, "$");
+  const clauses = normalized.split(/##|\r?\n|。|；|;/).map((s) => s.trim()).filter(Boolean);
+
+  let activeSection = null; // "car" | "moto" | "heavy"
+
+  clauses.forEach((clause) => {
+    if (/輕型汽車/.test(clause)) {
+      activeSection = "car";
+    } else if (/電單車|摩托車/.test(clause)) {
+      activeSection = "moto";
+    } else if (/重型客車|重型汽車|貨車/.test(clause)) {
+      activeSection = "heavy";
+    }
+
+    if (activeSection !== vehicleType) return;
+
+    // 1. Combined Day & Night cap pattern: "日間普通票及夜間普通票...上限分別為澳門元12元及澳門元6元"
+    const bothMatch = clause.match(
+      /日間.*夜間.*上限分別為(?:澳門[元幣]|MOP\s*\$?)\s*(\d+(?:\.\d+)?)\s*元?及(?:澳門[元幣]|MOP\s*\$?)\s*(\d+(?:\.\d+)?)/
+    );
+    if (bothMatch) {
+      caps.dayCap = parseFloat(bothMatch[1]);
+      caps.nightCap = parseFloat(bothMatch[2]);
+      return;
+    }
+
+    // 2. 24-hour cap patterns
+    const m24 =
+      clause.match(/(?:二十四|24)\s*小時.*?(?:上限為|封頂收費|封頂)(?:澳門[元幣]|MOP\s*\$?|\$)\s*(\d+(?:\.\d+)?)/i) ||
+      clause.match(/每\s*24\s*小時封頂收費\s*MOP\s*\$?\s*(\d+(?:\.\d+)?)/i);
+    if (m24) {
+      caps.cap24h = parseFloat(m24[1]);
+    }
+
+    // 3. Explicit Day cap in remark: "日間封頂：$12" or "日間普通票...上限為澳門元12元"
+    const mDay =
+      clause.match(/日間封頂[：:\s]*(?:MOP\s*)?\$?\s*(\d+(?:\.\d+)?)/i) ||
+      (!/夜間/.test(clause) &&
+        clause.match(/日間.*上限為(?:澳門[元幣]|MOP\s*\$?)\s*(\d+(?:\.\d+)?)/i));
+    if (mDay) {
+      caps.dayCap = parseFloat(mDay[1]);
+    }
+
+    // 4. Explicit Night cap in remark: "夜間封頂：$24" or "夜間普通票...上限為澳門元24元"
+    const mNight =
+      clause.match(/夜間封頂[：:\s]*(?:MOP\s*)?\$?\s*(\d+(?:\.\d+)?)/i) ||
+      (!/日間/.test(clause) &&
+        clause.match(/夜間.*上限為(?:澳門[元幣]|MOP\s*\$?)\s*(\d+(?:\.\d+)?)/i));
+    if (mNight) {
+      caps.nightCap = parseFloat(mNight[1]);
+    }
+  });
+
+  return caps;
+}
+
+function parseTariffRule(cp, vehicleType) {
+  const rawPrice = (vehicleType === "car" ? cp.carPrice : cp.motoPrice) || "";
+  const remarkRaw = cp.remarkPrice || "";
+  const clean = rawPrice.replace(/＄/g, "$").trim();
+
+  if (!clean || /^[-—–\s]+$/.test(clean)) {
+    return {
+      supported: false,
+      reason:
+        vehicleType === "car"
+          ? "此停車場不設私家車普通票車位或無公開收費資料"
+          : "此停車場不設電單車普通票車位或無公開收費資料",
+    };
+  }
+
+  const graceMinutes = /十五分鐘內離場，?免收|15分鐘內離場，?免收/.test(remarkRaw) ? 15 : 0;
+  const doubleAfter8Days = /第九日起.*雙倍/.test(remarkRaw);
+
+  // Extract caps from price string first, then supplement from vehicle-scoped remark clauses
+  let cap24h = null;
+  let dayCap = null;
+  let nightCap = null;
+
+  const p24 =
+    clean.match(/24\s*小時封頂\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/i) ||
+    clean.match(/每連續\s*12-24\s*小時\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+  if (p24) cap24h = parseFloat(p24[1]);
+
+  const pDayCap = clean.match(/日間封頂\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+  if (pDayCap) dayCap = parseFloat(pDayCap[1]);
+
+  const pNightCap = clean.match(/夜間封頂\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+  if (pNightCap) nightCap = parseFloat(pNightCap[1]);
+
+  const remarkCaps = extractVehicleScopedCapsFromRemark(remarkRaw, vehicleType);
+  if (cap24h === null && remarkCaps.cap24h !== null) cap24h = remarkCaps.cap24h;
+  if (dayCap === null && remarkCaps.dayCap !== null) dayCap = remarkCaps.dayCap;
+  if (nightCap === null && remarkCaps.nightCap !== null) nightCap = remarkCaps.nightCap;
+
+  // 1. IAM Market Car progressive: "(日間)首小時MOP$3，隨後每半小時MOP$5.##(夜間)MOP$4"
+  const iamCarMatch = clean.match(
+    /首小時\s*MOP\s*\$\s*(\d+(?:\.\d+)?).*?隨後每半小時\s*MOP\s*\$\s*(\d+(?:\.\d+)?).*?\(夜間\)\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/is
+  );
+  if (iamCarMatch) {
+    return {
+      supported: true,
+      mode: "iam_car",
+      dayFirstHour: parseFloat(iamCarMatch[1]),
+      daySubHalfHour: parseFloat(iamCarMatch[2]),
+      nightHour: parseFloat(iamCarMatch[3]),
+      cap24h,
+      dayCap,
+      nightCap,
+      graceMinutes,
+      doubleAfter8Days,
+    };
+  }
+
+  // 2. IAM Market Moto progressive: "首小時MOP$1，隨後每小時MOP$2"
+  const iamMotoMatch = clean.match(
+    /首小時\s*MOP\s*\$\s*(\d+(?:\.\d+)?).*?隨後每小時\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/is
+  );
+  if (iamMotoMatch) {
+    return {
+      supported: true,
+      mode: "first_then_hourly",
+      firstHour: parseFloat(iamMotoMatch[1]),
+      subHour: parseFloat(iamMotoMatch[2]),
+      cap24h,
+      dayCap,
+      nightCap,
+      graceMinutes,
+      doubleAfter8Days,
+    };
+  }
+
+  // 3. HKZM Bridge East: "MOP $10##每連續12-24小時MOP$120"
+  if (/每連續\s*12-24\s*小時/i.test(clean)) {
+    const hrMatch = clean.match(/MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+    const rate = hrMatch ? parseFloat(hrMatch[1]) : 10;
+    return {
+      supported: true,
+      mode: "standard",
+      unitMinutes: 60,
+      dayRate: rate,
+      nightRate: rate,
+      cap24h: cap24h ?? 120,
+      dayCap,
+      nightCap,
+      graceMinutes,
+      doubleAfter8Days,
+    };
+  }
+
+  // 4. Standard Half-Hourly Day / Night: "(日間)每半小時MOP$3 ... (夜間) 每半小時MOP$1.5"
+  if (/每半小時/.test(clean)) {
+    const dMatch = clean.match(/\(日間\)\s*每半小時\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+    const nMatch = clean.match(/\(夜間\)\s*每半小時\s*MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+    if (dMatch && nMatch) {
+      return {
+        supported: true,
+        mode: "standard",
+        unitMinutes: 30,
+        dayRate: parseFloat(dMatch[1]),
+        nightRate: parseFloat(nMatch[1]),
+        cap24h,
+        dayCap,
+        nightCap,
+        graceMinutes,
+        doubleAfter8Days,
+      };
+    }
+  }
+
+  // 5. Standard Hourly Day / Night: "MOP$6(日間)##MOP$3(夜間)"
+  const hrDayMatch =
+    clean.match(/MOP\s*\$\s*(\d+(?:\.\d+)?)\s*\(日間\)/i) ||
+    clean.match(/\(日間\)\s*(?:每小時\s*)?MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+  const hrNightMatch =
+    clean.match(/MOP\s*\$\s*(\d+(?:\.\d+)?)\s*\(夜間\)/i) ||
+    clean.match(/\(夜間\)\s*(?:每小時\s*)?MOP\s*\$\s*(\d+(?:\.\d+)?)/i);
+  if (hrDayMatch && hrNightMatch) {
+    return {
+      supported: true,
+      mode: "standard",
+      unitMinutes: 60,
+      dayRate: parseFloat(hrDayMatch[1]),
+      nightRate: parseFloat(hrNightMatch[1]),
+      cap24h,
+      dayCap,
+      nightCap,
+      graceMinutes,
+      doubleAfter8Days,
+    };
+  }
+
+  // 6. Flat / single tariff: e.g. Macau Tower "MOP$30" / "MOP$5"
+  const flatMatch = clean.match(/^MOP\s*\$\s*(\d+(?:\.\d+)?)$/i);
+  if (flatMatch) {
+    return {
+      supported: true,
+      mode: "flat",
+      flatFee: parseFloat(flatMatch[1]),
+      cap24h,
+      dayCap,
+      nightCap,
+      graceMinutes,
+      doubleAfter8Days,
+    };
+  }
+
+  return {
+    supported: false,
+    reason: "此車場收費格式較特殊，請參考下方官方收費文字。",
+  };
+}
+
+function isMacauDaytime(dateObj) {
+  const h = dateObj.getHours();
+  return h >= 8 && h < 20;
+}
+
+function getContinuousSessionKey(dateObj) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const h = dateObj.getHours();
+  if (h >= 8 && h < 20) {
+    return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}-D`;
+  }
+  // Night session [20:00 .. next day 07:59] anchored to the evening date
+  const anchor = new Date(dateObj.getTime());
+  if (h < 8) {
+    anchor.setDate(anchor.getDate() - 1);
+  }
+  return `${anchor.getFullYear()}-${pad(anchor.getMonth() + 1)}-${pad(anchor.getDate())}-N`;
+}
+
+function calculateParkingFee(cp, vehicleType, startDate, endDate) {
+  const rule = parseTariffRule(cp, vehicleType);
+  if (!rule.supported) {
+    return { error: rule.reason, rule };
+  }
+
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return { error: "請輸入有效的入場及離場日期時間。", rule };
+  }
+  if (endMs <= startMs) {
+    return { error: "離場日期時間必須晚於入場日期時間。", rule };
+  }
+
+  const totalMinutes = (endMs - startMs) / 60000;
+
+  // 15-minute free exit grace period
+  if (rule.graceMinutes > 0 && totalMinutes <= rule.graceMinutes) {
+    return {
+      rule,
+      totalMinutes,
+      finalFee: 0,
+      rawFee: 0,
+      savedAmount: 0,
+      dayUnits: 0,
+      nightUnits: 0,
+      rawDayCost: 0,
+      rawNightCost: 0,
+      isFreeGrace: true,
+      exceeds8Days: false,
+      appliedCaps: [`${rule.graceMinutes} 分鐘內離場免費`],
+    };
+  }
+
+  const exceeds8Days = rule.doubleAfter8Days && totalMinutes > 8 * 24 * 60;
+
+  // Flat rate car park (e.g. Macau Tower)
+  if (rule.mode === "flat") {
+    return {
+      rule,
+      totalMinutes,
+      finalFee: rule.flatFee,
+      rawFee: rule.flatFee,
+      savedAmount: 0,
+      dayUnits: 0,
+      nightUnits: 0,
+      rawDayCost: 0,
+      rawNightCost: 0,
+      isFlat: true,
+      exceeds8Days,
+      appliedCaps: [],
+    };
+  }
+
+  // IAM Market Moto: 1st hour $1, subsequent hours $2
+  if (rule.mode === "first_then_hourly") {
+    const totalHours = Math.ceil(totalMinutes / 60);
+    const fee =
+      totalHours <= 1 ? rule.firstHour : rule.firstHour + (totalHours - 1) * rule.subHour;
+    return {
+      rule,
+      totalMinutes,
+      finalFee: fee,
+      rawFee: fee,
+      savedAmount: 0,
+      dayUnits: totalHours,
+      nightUnits: 0,
+      rawDayCost: fee,
+      rawNightCost: 0,
+      isProgressive: true,
+      exceeds8Days,
+      appliedCaps: [],
+    };
+  }
+
+  // IAM Market Car: Daytime entry 1st hour $3, subsequent daytime 30m $5; Nighttime 60m $4
+  if (rule.mode === "iam_car") {
+    let cursor = startMs;
+    let rawDayCost = 0;
+    let rawNightCost = 0;
+    let dayUnits = 0;
+    let nightUnits = 0;
+    let usedDayFirstHour = false;
+
+    while (cursor < endMs) {
+      const d = new Date(cursor);
+      if (isMacauDaytime(d)) {
+        if (!usedDayFirstHour && cursor === startMs) {
+          usedDayFirstHour = true;
+          rawDayCost += rule.dayFirstHour;
+          dayUnits += 1;
+          cursor += 60 * 60000;
+        } else {
+          rawDayCost += rule.daySubHalfHour;
+          dayUnits += 1;
+          cursor += 30 * 60000;
+        }
+      } else {
+        rawNightCost += rule.nightHour;
+        nightUnits += 1;
+        cursor += 60 * 60000;
+      }
+    }
+    const fee = rawDayCost + rawNightCost;
+    return {
+      rule,
+      totalMinutes,
+      finalFee: fee,
+      rawFee: fee,
+      savedAmount: 0,
+      dayUnits,
+      nightUnits,
+      rawDayCost,
+      rawNightCost,
+      isProgressive: true,
+      exceeds8Days,
+      appliedCaps: [],
+    };
+  }
+
+  // Standard Day/Night Half-Hourly (30m) or Hourly (60m) with Day/Night/24h Caps
+  const stepMs = rule.unitMinutes * 60000;
+  const cycle24Ms = 24 * 3600 * 1000;
+
+  let dayUnits = 0;
+  let nightUnits = 0;
+  let rawDayCost = 0;
+  let rawNightCost = 0;
+
+  const sessionAccrued = new Map(); // sessionKey -> accrued after period cap
+  const cycleTotals = new Map(); // cycle24Idx -> accrued after period cap
+
+  let hitDayCap = false;
+  let hitNightCap = false;
+  let hit24hCap = false;
+
+  for (let t = startMs; t < endMs; t += stepMs) {
+    const d = new Date(t);
+    const isDay = isMacauDaytime(d);
+    const rate = isDay ? rule.dayRate : rule.nightRate;
+
+    if (isDay) {
+      dayUnits++;
+      rawDayCost += rate;
+    } else {
+      nightUnits++;
+      rawNightCost += rate;
+    }
+
+    const sKey = getContinuousSessionKey(d);
+    const prevSession = sessionAccrued.get(sKey) || 0;
+    const periodCap = isDay ? rule.dayCap : rule.nightCap;
+
+    let effectiveCost = rate;
+    if (periodCap !== null) {
+      if (prevSession + rate > periodCap) {
+        effectiveCost = Math.max(0, periodCap - prevSession);
+        if (isDay) hitDayCap = true;
+        else hitNightCap = true;
+      }
+    }
+    sessionAccrued.set(sKey, prevSession + effectiveCost);
+
+    const cycleIdx = Math.floor((t - startMs) / cycle24Ms);
+    cycleTotals.set(cycleIdx, (cycleTotals.get(cycleIdx) || 0) + effectiveCost);
+  }
+
+  const rawFee = rawDayCost + rawNightCost;
+  let finalFee = 0;
+
+  cycleTotals.forEach((cycleCost) => {
+    if (rule.cap24h !== null && cycleCost > rule.cap24h) {
+      finalFee += rule.cap24h;
+      hit24hCap = true;
+    } else {
+      finalFee += cycleCost;
+    }
+  });
+
+  const savedAmount = Math.max(0, rawFee - finalFee);
+  const appliedCaps = [];
+  if (hit24hCap) appliedCaps.push(`每連續 24 小時上限 MOP$${formatMop(rule.cap24h)}`);
+  if (hitDayCap) appliedCaps.push(`連續日間封頂 MOP$${formatMop(rule.dayCap)}`);
+  if (hitNightCap) appliedCaps.push(`連續夜間封頂 MOP$${formatMop(rule.nightCap)}`);
+
+  return {
+    rule,
+    totalMinutes,
+    finalFee,
+    rawFee,
+    savedAmount,
+    dayUnits,
+    nightUnits,
+    rawDayCost,
+    rawNightCost,
+    exceeds8Days,
+    appliedCaps,
+  };
+}
+
+function openFeeCalculator(carparkId) {
+  const cp = state.carparks.find((c) => c.id === carparkId);
+  if (!cp) return;
+
+  state.calcCarparkId = cp.id;
+
+  const carRule = parseTariffRule(cp, "car");
+  const motoRule = parseTariffRule(cp, "moto");
+
+  // Pick a supported vehicle type by default
+  if (state.calcVehicle === "car" && !carRule.supported && motoRule.supported) {
+    state.calcVehicle = "moto";
+  } else if (state.calcVehicle === "moto" && !motoRule.supported && carRule.supported) {
+    state.calcVehicle = "car";
+  }
+
+  const modal = document.getElementById("feeCalcModal");
+  const titleEl = document.getElementById("calcModalTitle");
+  const carBtn = document.getElementById("calcVehCarBtn");
+  const motoBtn = document.getElementById("calcVehMotoBtn");
+  const startInput = document.getElementById("calcStartInput");
+  const endInput = document.getElementById("calcEndInput");
+
+  if (titleEl) titleEl.textContent = cp.name;
+
+  carBtn.disabled = !carRule.supported;
+  motoBtn.disabled = !motoRule.supported;
+  carBtn.classList.toggle("active", state.calcVehicle === "car");
+  motoBtn.classList.toggle("active", state.calcVehicle === "moto");
+
+  // Initialize default entry = now, exit = now + 3 hours if empty or invalid
+  if (!startInput.value || !endInput.value) {
+    const now = new Date();
+    now.setSeconds(0, 0);
+    const later = new Date(now.getTime() + 3 * 3600 * 1000);
+    startInput.value = toLocalDatetimeValue(now);
+    endInput.value = toLocalDatetimeValue(later);
+  }
+
+  modal.hidden = false;
+  updateFeeCalculatorUI();
+}
+
+function closeFeeCalculator() {
+  const modal = document.getElementById("feeCalcModal");
+  if (modal) modal.hidden = true;
+}
+
+function renderCalcRuleTags(cp, rule) {
+  const container = document.getElementById("calcRuleTags");
+  if (!container) return;
+
+  if (!rule.supported) {
+    container.innerHTML = `<span class="calc-rule-tag">${escapeHtml(rule.reason)}</span>`;
+    return;
+  }
+
+  const tags = [];
+  if (rule.mode === "standard") {
+    const unitLabel = rule.unitMinutes === 30 ? "半小時" : "小時";
+    tags.push(
+      `<span class="calc-rule-tag">☀️ 日間(08-20) MOP$${formatMop(rule.dayRate)} / ${unitLabel}</span>`
+    );
+    tags.push(
+      `<span class="calc-rule-tag">🌙 夜間(20-08) MOP$${formatMop(rule.nightRate)} / ${unitLabel}</span>`
+    );
+  } else if (rule.mode === "iam_car") {
+    tags.push(
+      `<span class="calc-rule-tag">☀️ 日間首小時 $${formatMop(
+        rule.dayFirstHour
+      )}，隨後 $${formatMop(rule.daySubHalfHour)}/半小時</span>`
+    );
+    tags.push(
+      `<span class="calc-rule-tag">🌙 夜間 $${formatMop(rule.nightHour)}/小時</span>`
+    );
+  } else if (rule.mode === "first_then_hourly") {
+    tags.push(
+      `<span class="calc-rule-tag">首小時 MOP$${formatMop(
+        rule.firstHour
+      )}，隨後 MOP$${formatMop(rule.subHour)}/小時</span>`
+    );
+  } else if (rule.mode === "flat") {
+    tags.push(`<span class="calc-rule-tag">固定收費 MOP$${formatMop(rule.flatFee)}</span>`);
+  }
+
+  if (rule.cap24h !== null) {
+    tags.push(
+      `<span class="calc-rule-tag is-cap">🏷️ 每連續24小時上限 MOP$${formatMop(rule.cap24h)}</span>`
+    );
+  }
+  if (rule.dayCap !== null) {
+    tags.push(
+      `<span class="calc-rule-tag is-cap">☀️ 日間封頂 MOP$${formatMop(rule.dayCap)}</span>`
+    );
+  }
+  if (rule.nightCap !== null) {
+    tags.push(
+      `<span class="calc-rule-tag is-cap">🌙 夜間封頂 MOP$${formatMop(rule.nightCap)}</span>`
+    );
+  }
+  if (rule.graceMinutes > 0) {
+    tags.push(`<span class="calc-rule-tag is-cap">⏱️ ${rule.graceMinutes}分鐘內離場免費</span>`);
+  }
+
+  container.innerHTML = tags.join("");
+}
+
+function updateFeeCalculatorUI() {
+  const cp = state.carparks.find((c) => c.id === state.calcCarparkId);
+  const resultCard = document.getElementById("calcResultCard");
+  if (!cp || !resultCard) return;
+
+  const rule = parseTariffRule(cp, state.calcVehicle);
+  renderCalcRuleTags(cp, rule);
+
+  const startVal = document.getElementById("calcStartInput").value;
+  const endVal = document.getElementById("calcEndInput").value;
+  const startDate = startVal ? new Date(startVal) : new Date(NaN);
+  const endDate = endVal ? new Date(endVal) : new Date(NaN);
+
+  const res = calculateParkingFee(cp, state.calcVehicle, startDate, endDate);
+  if (res.error) {
+    resultCard.innerHTML = `<div class="calc-warning-note">${escapeHtml(res.error)}</div>`;
+    return;
+  }
+
+  const unitLabel = rule.unitMinutes === 30 ? "個半小時" : "個小時";
+  const savedBanner =
+    res.savedAmount > 0
+      ? `<div class="calc-cap-saved">
+           🎉 已觸發封頂上限（${escapeHtml(res.appliedCaps.join("、"))}），較未封頂原價 MOP$ ${formatMop(
+          res.rawFee
+        )} 節省 <strong>MOP$ ${formatMop(res.savedAmount)}</strong>！
+         </div>`
+      : res.isFreeGrace
+      ? `<div class="calc-cap-saved">🎉 符合 ${rule.graceMinutes} 分鐘內離場免收泊車費優惠！</div>`
+      : "";
+
+  let breakdownRows = `
+    <div class="calc-bd-row">
+      <span>總泊車時長</span>
+      <strong>${escapeHtml(formatDurationHuman(res.totalMinutes))}</strong>
+    </div>
+  `;
+
+  if (rule.mode === "standard") {
+    breakdownRows += `
+      <div class="calc-bd-row">
+        <span>☀️ 日間計費（08:00–20:00，共 ${res.dayUnits} ${unitLabel}）</span>
+        <strong>MOP$ ${formatMop(res.rawDayCost)}</strong>
+      </div>
+      <div class="calc-bd-row">
+        <span>🌙 夜間計費（20:00–08:00，共 ${res.nightUnits} ${unitLabel}）</span>
+        <strong>MOP$ ${formatMop(res.rawNightCost)}</strong>
+      </div>
+    `;
+    if (res.savedAmount > 0) {
+      breakdownRows += `
+        <div class="calc-bd-row" style="color:#047857;font-weight:700;">
+          <span>🏷️ 收費上限折減</span>
+          <strong style="color:#047857;">- MOP$ ${formatMop(res.savedAmount)}</strong>
+        </div>
+      `;
+    }
+  } else if (res.isProgressive) {
+    breakdownRows += `
+      <div class="calc-bd-row">
+        <span>階梯式累計費用</span>
+        <strong>MOP$ ${formatMop(res.finalFee)}</strong>
+      </div>
+    `;
+  }
+
+  const warning8Days = res.exceeds8Days
+    ? `<div class="calc-warning-note">⚠️ 注意：此車場規定連續泊車超過 8 日後（第 9 日起），每計費單位將收取雙倍泊車費用。</div>`
+    : "";
+
+  resultCard.innerHTML = `
+    <div class="calc-total-row">
+      <span class="calc-total-label">推算應付停車費</span>
+      <span class="calc-total-amount">MOP$ ${formatMop(res.finalFee)}</span>
+    </div>
+    ${savedBanner}
+    <div class="calc-breakdown">
+      ${breakdownRows}
+    </div>
+    ${warning8Days}
+    <div class="calc-disclaimer">
+      ＊按交通事務局公開之普通票及封頂規則（不足一計費單位按一單位計）推算，實際金額以停車場收費系統為準。
+    </div>
+  `;
+}
+
+/* ==================== On-Street Parking Meter Dataset (data.gov.mo) ==================== */
+async function loadMeterStats() {
+  const periodEl = document.getElementById("meterPeriodText");
+  const bodyEl = document.getElementById("meterStatsBody");
+  if (!bodyEl) return;
+
+  try {
+    const res = await fetch("data/meter_stats.json", { cache: "no-cache" });
+    if (!res.ok) throw new Error("Failed to load meter_stats.json");
+    const data = await res.json();
+
+    if (periodEl) {
+      periodEl.innerHTML = `最新統計期：<strong>${escapeHtml(
+        data.period
+      )}</strong> · <a href="https://data.gov.mo/Detail?id=${escapeHtml(
+        data.datasetId
+      )}" target="_blank" rel="noopener noreferrer" style="color:var(--brand-primary);text-decoration:none;">data.gov.mo 資料集 ↗</a>`;
+    }
+
+    const byItem = new Map();
+    (data.records || []).forEach((r) => {
+      if (!byItem.has(r.item)) {
+        byItem.set(r.item, { total: 0, subs: [] });
+      }
+      const g = byItem.get(r.item);
+      if (r.subitem === r.item || r.subitem.endsWith("總數")) {
+        g.total = r.amount;
+      } else if (r.amount > 0) {
+        g.subs.push(r);
+      }
+    });
+
+    const icons = {
+      輕型汽車咪錶位總數: "🚗 輕型汽車咪錶位",
+      電單車咪錶位總數: "🛵 電單車咪錶位",
+      重型汽車咪錶位總數: "🚌 重型汽車咪錶位",
+    };
+
+    const html = Array.from(byItem.entries())
+      .map(([itemKey, group]) => {
+        const title = icons[itemKey] || itemKey;
+        const subsHtml = group.subs
+          .map((s) => {
+            const shortLabel = s.subitem
+              .replace("咪錶位", "")
+              .replace("輕型汽車", "");
+            return `<div class="meter-subrow"><span>${escapeHtml(
+              shortLabel
+            )}</span><strong>${s.amount.toLocaleString("en-US")}</strong></div>`;
+          })
+          .join("");
+
+        return `
+          <div class="meter-group-box">
+            <div class="meter-group-top">
+              <span>${escapeHtml(title)}</span>
+              <span class="meter-group-total">共 ${group.total.toLocaleString("en-US")} 位</span>
+            </div>
+            ${subsHtml ? `<div class="meter-subrows">${subsHtml}</div>` : ""}
+          </div>
+        `;
+      })
+      .join("");
+
+    bodyEl.innerHTML = html;
+  } catch {
+    bodyEl.textContent = "暫無法載入公共道路咪錶統計資料。";
+  }
+}
+
 /* ==================== View Mode & UI Events ==================== */
 function setViewMode(mode) {
   // On mobile devices, redirect "split" requests to "list" so mobile always uses optimized single-panel tabs
@@ -1559,12 +2556,83 @@ function bindEvents() {
     state.alwaysShowLabels = e.target.checked;
     const mapContainer = document.getElementById("map");
     if (mapContainer && state.map) {
-      if (state.alwaysShowLabels || state.map.getZoom() >= 14.5) {
+      if (state.alwaysShowLabels || state.map.getZoom() >= 14.8) {
         mapContainer.classList.add("show-all-labels");
       } else {
         mapContainer.classList.remove("show-all-labels");
       }
+      syncMapMarkers();
     }
+  });
+
+  // Delegated click for co-located car park sibling tabs & Fee Calculator trigger inside MapLibre popup
+  document.getElementById("map").addEventListener("click", (e) => {
+    const calcBtn = e.target.closest("[data-open-calc-id]");
+    if (calcBtn && calcBtn.dataset.openCalcId) {
+      e.stopPropagation();
+      openFeeCalculator(calcBtn.dataset.openCalcId);
+      return;
+    }
+
+    const siblingBtn = e.target.closest("[data-popup-select-id]");
+    if (siblingBtn && siblingBtn.dataset.popupSelectId) {
+      e.stopPropagation();
+      selectCarpark(siblingBtn.dataset.popupSelectId, {
+        flyTo: false,
+        scrollRow: !state.isMobile,
+        openPopup: true,
+      });
+    }
+  });
+
+  // Parking Fee Calculator Modal events
+  const feeModal = document.getElementById("feeCalcModal");
+  document.getElementById("calcCloseBtn").addEventListener("click", closeFeeCalculator);
+  feeModal.addEventListener("click", (e) => {
+    if (e.target === feeModal) closeFeeCalculator();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !feeModal.hidden) closeFeeCalculator();
+  });
+
+  document.querySelectorAll("[data-calc-veh]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      state.calcVehicle = btn.dataset.calcVeh;
+      document.querySelectorAll("[data-calc-veh]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.calcVeh === state.calcVehicle);
+      });
+      updateFeeCalculatorUI();
+    });
+  });
+
+  document.getElementById("calcStartInput").addEventListener("input", updateFeeCalculatorUI);
+  document.getElementById("calcEndInput").addEventListener("input", updateFeeCalculatorUI);
+
+  document.querySelectorAll(".calc-preset-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const startInput = document.getElementById("calcStartInput");
+      const endInput = document.getElementById("calcEndInput");
+      let start = startInput.value ? new Date(startInput.value) : new Date();
+      if (!Number.isFinite(start.getTime())) start = new Date();
+      start.setSeconds(0, 0);
+
+      const preset = chip.dataset.preset;
+      let end;
+      if (preset === "overnight") {
+        // Set 20:00 today -> 08:00 next morning
+        start.setHours(20, 0, 0, 0);
+        end = new Date(start.getTime() + 12 * 3600 * 1000);
+      } else {
+        const hoursMap = { "1h": 1, "3h": 3, "6h": 6, "24h": 24, "48h": 48 };
+        const hrs = hoursMap[preset] || 3;
+        end = new Date(start.getTime() + hrs * 3600 * 1000);
+      }
+
+      startInput.value = toLocalDatetimeValue(start);
+      endInput.value = toLocalDatetimeValue(end);
+      updateFeeCalculatorUI();
+    });
   });
 
   // Focus Macao Science Center area
@@ -1582,6 +2650,24 @@ function bindEvents() {
   document.getElementById("resetBoundsBtn").addEventListener("click", () => {
     fitMapToFiltered();
   });
+
+  // On-Street Parking Meter Dataset card toggle
+  const meterBtn = document.getElementById("meterStatsBtn");
+  const meterCard = document.getElementById("meterStatsCard");
+  const meterClose = document.getElementById("meterCloseBtn");
+  if (meterBtn && meterCard) {
+    meterBtn.addEventListener("click", () => {
+      const nextHidden = !meterCard.hidden;
+      meterCard.hidden = nextHidden;
+      meterBtn.classList.toggle("active", !nextHidden);
+    });
+  }
+  if (meterClose && meterCard && meterBtn) {
+    meterClose.addEventListener("click", () => {
+      meterCard.hidden = true;
+      meterBtn.classList.remove("active");
+    });
+  }
 }
 
 /* ==================== Bootstrap ==================== */
@@ -1589,6 +2675,7 @@ async function init() {
   applyDeviceDetection(true);
   bindEvents();
   initMap();
+  loadMeterStats();
 
   let resizeTimer = null;
   window.addEventListener("resize", () => {

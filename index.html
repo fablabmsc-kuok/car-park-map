@@ -285,7 +285,31 @@
           <button type="button" class="map-chip-btn" id="resetBoundsBtn" title="顯示全部停車場範圍">
             全景檢視
           </button>
+
+          <button type="button" class="map-chip-btn map-chip-meter" id="meterStatsBtn" title="檢視交通事務局公共道路咪錶車位開放數據與位置檢測結果">
+            🅿️ 路邊咪錶數據
+          </button>
         </div>
+
+        <!-- Floating DSAT On-Street Parking Meter Dataset Card -->
+        <aside class="meter-stats-card" id="meterStatsCard" aria-label="公共道路咪錶車位開放數據" hidden>
+          <div class="meter-card-header">
+            <div>
+              <h3>公共道路咪錶車位統計</h3>
+              <p class="meter-card-period" id="meterPeriodText">資料來源：交通事務局 (data.gov.mo)</p>
+            </div>
+            <button type="button" class="meter-close-btn" id="meterCloseBtn" aria-label="關閉咪錶數據視窗">✕</button>
+          </div>
+
+          <div class="meter-audit-notice">
+            <strong>位置資訊檢測：無道路座標／無實時空位</strong>
+            <span>此官方資料集（XLSX 每季更新）僅提供澳門區與路氹區各時段咪錶設置總數，未開放街道經緯度或地感實時空位，故不繪製綠／黃／紅道路標注。</span>
+          </div>
+
+          <div class="meter-stats-body" id="meterStatsBody">
+            載入咪錶統計資料中…
+          </div>
+        </aside>
 
         <!-- Floating Map Legend (dynamically reflects cluster vs detailed mode) -->
         <div class="map-legend-card" id="mapLegendCard" aria-label="地圖標記圖例">
@@ -310,6 +334,60 @@
 
     <!-- Geolocation Status Toast (visible across all view modes) -->
     <div class="geo-toast" id="geoToast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Parking Fee Calculator Modal -->
+    <div class="calc-modal-backdrop" id="feeCalcModal" role="dialog" aria-modal="true" aria-labelledby="calcModalTitle" hidden>
+      <div class="calc-modal-dialog">
+        <div class="calc-modal-header">
+          <div class="calc-title-wrap">
+            <span class="calc-badge-label">停車費試算器</span>
+            <h3 id="calcModalTitle">停車場名稱</h3>
+          </div>
+          <button type="button" class="calc-close-btn" id="calcCloseBtn" aria-label="關閉停車費試算視窗">✕</button>
+        </div>
+
+        <div class="calc-modal-body">
+          <!-- Vehicle Type Selector -->
+          <div class="calc-vehicle-tabs" role="group" aria-label="選擇試算車種">
+            <button type="button" class="calc-veh-btn active" id="calcVehCarBtn" data-calc-veh="car">
+              🚗 私家車（輕型汽車）
+            </button>
+            <button type="button" class="calc-veh-btn" id="calcVehMotoBtn" data-calc-veh="moto">
+              🛵 電單車（摩托車）
+            </button>
+          </div>
+
+          <!-- Detected Rules & Cap Tags -->
+          <div class="calc-rule-tags" id="calcRuleTags"></div>
+
+          <!-- Entry & Exit DateTime Inputs -->
+          <div class="calc-inputs-grid">
+            <label class="calc-field">
+              <span class="calc-field-label">入場日期及時間</span>
+              <input type="datetime-local" id="calcStartInput" />
+            </label>
+            <label class="calc-field">
+              <span class="calc-field-label">離場日期及時間</span>
+              <input type="datetime-local" id="calcEndInput" />
+            </label>
+          </div>
+
+          <!-- Quick Duration Presets -->
+          <div class="calc-presets" aria-label="快速時長選擇">
+            <span class="calc-presets-label">快速設定：</span>
+            <button type="button" class="calc-preset-chip" data-preset="1h">+1 小時</button>
+            <button type="button" class="calc-preset-chip" data-preset="3h">+3 小時</button>
+            <button type="button" class="calc-preset-chip" data-preset="6h">+6 小時</button>
+            <button type="button" class="calc-preset-chip" data-preset="overnight">過夜 (20:00→08:00)</button>
+            <button type="button" class="calc-preset-chip" data-preset="24h">1 日 (24h)</button>
+            <button type="button" class="calc-preset-chip" data-preset="48h">2 日 (48h)</button>
+          </div>
+
+          <!-- Live Calculation Result -->
+          <div class="calc-result-card" id="calcResultCard"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- Bottom Footer with Official FabLab Macao Science Center Logo -->
     <footer class="site-footer">
