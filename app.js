@@ -61,6 +61,7 @@ const state = {
   pendingMapUserFrame: false,
   calcCarparkId: null,
   calcVehicle: "car", // "car" | "moto"
+  detailCarparkId: null,
 };
 
 /* ==================== Device Detection ==================== */
@@ -98,15 +99,22 @@ function applyDeviceDetection(isInitial = false) {
   }
 
   if (isMobile) {
+    if (state.activePopup) {
+      state.activePopup.remove();
+      state.activePopup = null;
+    }
     // On mobile, avoid stacked split view (which causes page scroll-jank & map scroll-trapping); default cleanly to list view
     if (isInitial || state.viewMode === "split") {
       state.autoSwitchedFromSplit = true;
       setViewMode("list");
     }
-  } else if (!isInitial && prevIsMobile && !isMobile && state.autoSwitchedFromSplit) {
-    // Restore original desktop split layout if window resized back to desktop
-    state.autoSwitchedFromSplit = false;
-    setViewMode("split");
+  } else {
+    closeMobileParkBar(false);
+    if (!isInitial && prevIsMobile && !isMobile && state.autoSwitchedFromSplit) {
+      // Restore original desktop split layout if window resized back to desktop
+      state.autoSwitchedFromSplit = false;
+      setViewMode("split");
+    }
   }
 }
 
@@ -734,6 +742,10 @@ function initMap() {
     }
   };
 
+  map.on("click", () => {
+    if (state.isMobile) closeMobileParkBar(true);
+  });
+
   map.on("zoomend", () => {
     updateZoomLabelClass();
     syncMapMarkers();
@@ -751,6 +763,243 @@ function initMap() {
   });
 
   state.map = map;
+}
+
+function buildPersistentVacancyHtml(cp) {
+  if (!cp) return "";
+  return `
+    <div class="pv-box ${cp.car.status}">
+      <span class="pv-label">${CAR_ICON_SVG} 私家車</span>
+      <span class="pv-right">
+        <span class="pv-num">${escapeHtml(cp.car.display)}</span>
+        <span class="pv-status">${escapeHtml(cp.car.statusText)}</span>
+      </span>
+    </div>
+    <div class="pv-box ${cp.moto.status}">
+      <span class="pv-label">${MOTO_ICON_SVG} 電單車</span>
+      <span class="pv-right">
+        <span class="pv-num">${escapeHtml(cp.moto.display)}</span>
+        <span class="pv-status">${escapeHtml(cp.moto.statusText)}</span>
+      </span>
+    </div>
+  `;
+}
+
+function renderMobileParkBar(cp) {
+  const bar = document.getElementById("mobileParkBar");
+  const mapPanel = document.getElementById("mapPanel");
+  if (!bar || !cp) return;
+
+  document.getElementById("mpbTitle").textContent = cp.name;
+  const zoneEl = document.getElementById("mpbZone");
+  zoneEl.textContent = cp.zone;
+  zoneEl.className = `zone-tag ${getZoneClass(cp.zone)}`;
+
+  const distEl = document.getElementById("mpbDistance");
+  if (cp.distanceMeters !== null) {
+    distEl.textContent = `📍 ${formatDistance(cp.distanceMeters)}`;
+    distEl.hidden = false;
+  } else {
+    distEl.hidden = true;
+  }
+
+  // Co-located sibling pills (within 45m)
+  const siblingsEl = document.getElementById("mpbSiblings");
+  const siblings =
+    cp.lat && cp.lng
+      ? state.carparks.filter(
+          (other) =>
+            other.lat &&
+            other.lng &&
+            haversineMeters(cp.lat, cp.lng, other.lat, other.lng) <= 45
+        )
+      : [];
+
+  if (siblings.length > 1) {
+    siblingsEl.hidden = false;
+    siblingsEl.innerHTML =
+      `<span class="popup-siblings-label" style="white-space:nowrap;">同址切換：</span>` +
+      siblings
+        .map(
+          (s) =>
+            `<button type="button" class="popup-sibling-btn ${
+              s.id === cp.id ? "active" : ""
+            }" style="white-space:nowrap;" data-mpb-select-id="${escapeHtml(s.id)}">${escapeHtml(
+              s.name
+            )}</button>`
+        )
+        .join("");
+  } else {
+    siblingsEl.hidden = true;
+    siblingsEl.innerHTML = "";
+  }
+
+  document.getElementById("mpbVacancyBar").innerHTML = buildPersistentVacancyHtml(cp);
+
+  const carRule = parseTariffRule(cp, "car");
+  const motoRule = parseTariffRule(cp, "moto");
+  const calcBtn = document.getElementById("mpbOpenCalcBtn");
+  calcBtn.disabled = !(carRule.supported || motoRule.supported);
+
+  bar.hidden = false;
+  if (mapPanel) mapPanel.classList.add("has-open-popup");
+}
+
+function closeMobileParkBar(clearSelection = true) {
+  const bar = document.getElementById("mobileParkBar");
+  const mapPanel = document.getElementById("mapPanel");
+  if (bar) bar.hidden = true;
+  if (mapPanel && !state.activePopup) {
+    mapPanel.classList.remove("has-open-popup");
+  }
+  if (clearSelection) {
+    state.selectedId = null;
+    state.markersById.forEach((rec) => rec.el.classList.remove("is-selected"));
+    document
+      .querySelectorAll("#carparkTableBody tr.selected")
+      .forEach((tr) => tr.classList.remove("selected"));
+  }
+}
+
+function openParkDetailModal(carparkId) {
+  const cp = state.carparks.find((c) => c.id === carparkId);
+  if (!cp) return;
+  state.detailCarparkId = cp.id;
+
+  const modal = document.getElementById("parkDetailModal");
+  document.getElementById("detailModalTitle").textContent = cp.name;
+  document.getElementById("detailVacancyBar").innerHTML = buildPersistentVacancyHtml(cp);
+
+  const carFeeLinesHtml = cp.carPriceLines.length
+    ? cp.carPriceLines.map((l) => `<span class="popup-fee-line">${escapeHtml(l)}</span>`).join("")
+    : `<span class="popup-fee-line">不設 / 無收費資料</span>`;
+  const motoFeeLinesHtml = cp.motoPriceLines.length
+    ? cp.motoPriceLines.map((l) => `<span class="popup-fee-line">${escapeHtml(l)}</span>`).join("")
+    : `<span class="popup-fee-line">不設 / 無收費資料</span>`;
+
+  const carRule = parseTariffRule(cp, "car");
+  const motoRule = parseTariffRule(cp, "moto");
+  const buildCapBadges = (rule) => {
+    if (!rule || !rule.supported) return "";
+    const pills = [];
+    if (rule.cap24h !== null) pills.push(`24h上限 $${formatMop(rule.cap24h)}`);
+    if (rule.dayCap !== null) pills.push(`日間封頂 $${formatMop(rule.dayCap)}`);
+    if (rule.nightCap !== null) pills.push(`夜間封頂 $${formatMop(rule.nightCap)}`);
+    return pills
+      .map((p) => `<span class="popup-cap-pill">🏷️ ${escapeHtml(p)}</span>`)
+      .join(" ");
+  };
+
+  const infoRows = [];
+  if (cp.pName) infoRows.push(`<div><strong>葡／英文名稱：</strong>${escapeHtml(cp.pName)}</div>`);
+  if (cp.distanceMeters !== null) {
+    infoRows.push(
+      `<div><strong>距離您的位置：</strong>約 ${escapeHtml(formatDistance(cp.distanceMeters))}</div>`
+    );
+  }
+  if (cp.elcCnt !== null || cp.dcCnt !== null) {
+    const parts = [];
+    if (cp.elcCnt !== null) parts.push(`⚡ 電動車充電位：<strong>${cp.elcCnt}</strong>`);
+    if (cp.dcCnt !== null) parts.push(`♿ 無障礙車位：<strong>${cp.dcCnt}</strong>`);
+    infoRows.push(`<div>${parts.join(" ｜ ")}</div>`);
+  }
+  if (cp.location) infoRows.push(`<div><strong>位置：</strong>${escapeHtml(cp.location)}</div>`);
+  if (cp.entry) infoRows.push(`<div><strong>出入口：</strong>${escapeHtml(cp.entry)}</div>`);
+  if (cp.contact) {
+    const telHref = cp.contact.replace(/\s+/g, "");
+    infoRows.push(
+      `<div><strong>聯絡電話：</strong><a href="tel:${escapeHtml(
+        telHref
+      )}" style="color:var(--brand-primary);text-decoration:none;font-weight:600;">${escapeHtml(
+        cp.contact
+      )}</a></div>`
+    );
+  }
+
+  const canCalcAny = carRule.supported || motoRule.supported;
+  const navUrl =
+    cp.lat && cp.lng
+      ? `https://www.google.com/maps/dir/?api=1&destination=${cp.lat},${cp.lng}&travelmode=driving`
+      : "";
+
+  document.getElementById("detailModalContent").innerHTML = `
+    <div class="popup-fees-section" style="border-top:none;padding-top:0;">
+      <div class="popup-fees-heading" style="display:block;">收費標準（私家車 / 電單車分開）</div>
+      <div class="popup-fees-grid">
+        <div class="popup-fee-box">
+          <div class="popup-fee-title">${CAR_ICON_SVG} 私家車收費</div>
+          ${carFeeLinesHtml}
+          ${buildCapBadges(carRule)}
+        </div>
+        <div class="popup-fee-box">
+          <div class="popup-fee-title">${MOTO_ICON_SVG} 電單車收費</div>
+          ${motoFeeLinesHtml}
+          ${buildCapBadges(motoRule)}
+        </div>
+      </div>
+    </div>
+
+    <div class="popup-details" style="display:flex;flex-direction:column;gap:6px;font-size:0.8rem;border-top:1px solid var(--border-color);padding-top:10px;">
+      ${infoRows.join("")}
+      <div class="popup-time">最後更新：${escapeHtml(cp.time || "實時同步")}</div>
+    </div>
+
+    <div class="detail-modal-actions">
+      <button
+        type="button"
+        class="mpb-btn mpb-btn-calc"
+        id="detailToCalcBtn"
+        ${canCalcAny ? "" : "disabled"}
+      >
+        🧮 收費計算器
+      </button>
+      ${
+        navUrl
+          ? `<a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="detail-nav-btn">🗺️ 路線導航 ↗</a>`
+          : ""
+      }
+    </div>
+  `;
+
+  const toCalcBtn = document.getElementById("detailToCalcBtn");
+  if (toCalcBtn) {
+    toCalcBtn.addEventListener("click", () => {
+      closeParkDetailModal();
+      openFeeCalculator(cp.id);
+    });
+  }
+
+  modal.hidden = false;
+}
+
+function closeParkDetailModal() {
+  const modal = document.getElementById("parkDetailModal");
+  if (modal) modal.hidden = true;
+}
+
+function syncPersistentVacancyUI() {
+  // 1. Mobile docked park bar
+  const mpb = document.getElementById("mobileParkBar");
+  if (mpb && !mpb.hidden && state.selectedId) {
+    const cp = state.carparks.find((c) => c.id === state.selectedId);
+    if (cp) renderMobileParkBar(cp);
+  }
+  // 2. Detail modal
+  const detailModal = document.getElementById("parkDetailModal");
+  if (detailModal && !detailModal.hidden && state.detailCarparkId) {
+    const cp = state.carparks.find((c) => c.id === state.detailCarparkId);
+    if (cp) {
+      document.getElementById("detailVacancyBar").innerHTML = buildPersistentVacancyHtml(cp);
+    }
+  }
+  // 3. Fee calculator modal
+  const calcModal = document.getElementById("feeCalcModal");
+  if (calcModal && !calcModal.hidden && state.calcCarparkId) {
+    const cp = state.carparks.find((c) => c.id === state.calcCarparkId);
+    if (cp) {
+      document.getElementById("calcVacancyBar").innerHTML = buildPersistentVacancyHtml(cp);
+    }
+  }
 }
 
 function buildPopupOffsets(ox = 0, oy = 0) {
@@ -1444,6 +1693,8 @@ function syncMapMarkers() {
       }
     }
   }
+
+  syncPersistentVacancyUI();
 }
 
 function selectCarpark(
@@ -1483,23 +1734,40 @@ function selectCarpark(
 
     if (state.activePopup) {
       state.activePopup.remove();
+      state.activePopup = null;
     }
 
+    // MOBILE: Use docked bottom summary bar (never clipped by map borders!) with persistent vacancy + 2 buttons
+    if (state.isMobile) {
+      if (openPopup) {
+        renderMobileParkBar(cp);
+      }
+      if (flyTo) {
+        state.map.flyTo({
+          center: [cp.lng, cp.lat],
+          zoom: Math.max(state.map.getZoom(), 15.2),
+          offset: [0, -65],
+          duration: 800,
+          essential: true,
+        });
+      } else if (openPopup) {
+        const [ox, oy] = state.markerOffsetsById.get(cp.id) || [0, 0];
+        state.map.easeTo({
+          center: [cp.lng, cp.lat],
+          offset: [-ox, -65 - oy],
+          duration: 280,
+          essential: true,
+        });
+      }
+      return;
+    }
+
+    // DESKTOP: Classic rich MapLibre popup
     if (flyTo) {
       state.map.flyTo({
         center: [cp.lng, cp.lat],
         zoom: Math.max(state.map.getZoom(), 15.2),
-        offset: state.isMobile && openPopup ? [0, 75] : [0, 0],
         duration: 850,
-        essential: true,
-      });
-    } else if (state.isMobile && openPopup) {
-      // Gently nudge mobile camera so marker sits in lower half and popup has full room above it
-      const [ox, oy] = state.markerOffsetsById.get(cp.id) || [0, 0];
-      state.map.easeTo({
-        center: [cp.lng, cp.lat],
-        offset: [-ox, 80 - oy],
-        duration: 300,
         essential: true,
       });
     }
@@ -1508,12 +1776,11 @@ function selectCarpark(
       const [ox, oy] = state.markerOffsetsById.get(cp.id) || [0, 0];
       // CRITICAL: focusAfterOpen: false prevents browser from auto-scrolling page down to the map popup
       const popup = new maplibregl.Popup({
-        anchor: state.isMobile ? "bottom" : undefined,
         offset: buildPopupOffsets(ox, oy),
         closeButton: true,
         closeOnClick: false,
         focusAfterOpen: false,
-        maxWidth: state.isMobile ? "296px" : "330px",
+        maxWidth: "330px",
       })
         .setLngLat([cp.lng, cp.lat])
         .setHTML(buildPopupHtml(cp))
@@ -2208,6 +2475,8 @@ function openFeeCalculator(carparkId) {
   const endInput = document.getElementById("calcEndInput");
 
   if (titleEl) titleEl.textContent = cp.name;
+  const calcVacancyEl = document.getElementById("calcVacancyBar");
+  if (calcVacancyEl) calcVacancyEl.innerHTML = buildPersistentVacancyHtml(cp);
 
   carBtn.disabled = !carRule.supported;
   motoBtn.disabled = !motoRule.supported;
@@ -2631,8 +2900,40 @@ function bindEvents() {
   feeModal.addEventListener("click", (e) => {
     if (e.target === feeModal) closeFeeCalculator();
   });
+
+  // Car Park Detail Modal events
+  const detailModal = document.getElementById("parkDetailModal");
+  document.getElementById("detailCloseBtn").addEventListener("click", closeParkDetailModal);
+  detailModal.addEventListener("click", (e) => {
+    if (e.target === detailModal) closeParkDetailModal();
+  });
+
+  // Mobile Docked Park Bar events (Choice between Fee Calculator & Car Park Details)
+  document.getElementById("mpbCloseBtn").addEventListener("click", () => {
+    closeMobileParkBar(true);
+  });
+  document.getElementById("mpbOpenCalcBtn").addEventListener("click", () => {
+    if (state.selectedId) openFeeCalculator(state.selectedId);
+  });
+  document.getElementById("mpbOpenDetailBtn").addEventListener("click", () => {
+    if (state.selectedId) openParkDetailModal(state.selectedId);
+  });
+  document.getElementById("mpbSiblings").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-mpb-select-id]");
+    if (btn && btn.dataset.mpbSelectId) {
+      selectCarpark(btn.dataset.mpbSelectId, {
+        flyTo: false,
+        scrollRow: false,
+        openPopup: true,
+      });
+    }
+  });
+
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !feeModal.hidden) closeFeeCalculator();
+    if (e.key === "Escape") {
+      if (!feeModal.hidden) closeFeeCalculator();
+      if (!detailModal.hidden) closeParkDetailModal();
+    }
   });
 
   document.querySelectorAll("[data-calc-veh]").forEach((btn) => {

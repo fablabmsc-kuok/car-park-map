@@ -1980,6 +1980,211 @@ body {
   box-shadow: 0 5px 14px rgba(2, 132, 199, 0.35);
 }
 
+/* ==================== Persistent Vacancy Strip & Mobile Docked Park Bar ==================== */
+.persistent-vacancy-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pv-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-box.ample {
+  background: var(--status-ample-bg);
+  border-color: var(--status-ample-border);
+  color: var(--status-ample-text);
+}
+
+.pv-box.low {
+  background: var(--status-low-bg);
+  border-color: var(--status-low-border);
+  color: var(--status-low-text);
+}
+
+.pv-box.full {
+  background: var(--status-full-bg);
+  border-color: var(--status-full-border);
+  color: var(--status-full-text);
+}
+
+.pv-box.na {
+  background: var(--status-na-bg);
+  border-color: var(--status-na-border);
+  color: var(--status-na-text);
+}
+
+.pv-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.pv-label svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.pv-right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.pv-num {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.pv-status {
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.mobile-park-bar {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 24;
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 11px 13px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-park-bar[hidden] {
+  display: none !important;
+}
+
+.mpb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mpb-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mpb-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.mpb-close-btn {
+  border: none;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mpb-siblings {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mpb-siblings[hidden] {
+  display: none !important;
+}
+
+.mpb-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mpb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mpb-btn-calc {
+  border: none;
+  background: linear-gradient(135deg, var(--brand-primary), var(--brand-teal));
+  color: #ffffff;
+  box-shadow: 0 3px 9px rgba(2, 132, 199, 0.25);
+}
+
+.mpb-btn-calc:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.mpb-btn-detail {
+  border: 1.5px solid var(--brand-primary);
+  background: #f0f9ff;
+  color: var(--brand-primary-dark);
+}
+
+.detail-modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.detail-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--brand-primary);
+  background: #f0f9ff;
+  color: var(--brand-primary-dark);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
 /* ==================== Parking Fee Calculator Modal ==================== */
 .calc-modal-backdrop {
   position: fixed;
